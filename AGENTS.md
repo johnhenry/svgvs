@@ -1,7 +1,8 @@
 # Agent playbook
 
 `@johnhenry/svgvs` — split an SVG into independent SVG files along straight
-or curved cuts, by clipping instead of converting. Single package, Node >= 26,
+or curved cuts, by clipping instead of converting (and, when asked, removing
+what a piece does not show). Single package, Node >= 26,
 `node:test` (`npm test`), ships source; no build step and no dependencies.
 The library is string-in, string-out and must stay free of any DOM: that is
 what lets the same file run in Node and in the browser app.
@@ -10,8 +11,8 @@ what lets the same file run in Node and in the browser app.
 
 ## The verification loop (before every push)
 
-1. `npm test` — 19 tests, none of which can skip. One of them runs the CLI in
-   a temporary directory.
+1. `npm test` — 45 tests in two files, none of which can skip. Two of them run
+   the CLI in a temporary directory.
 2. `npm run examples` — each example asserts what it demonstrates.
 3. `npm pack --dry-run` — read the file list: only `src/`, `bin/`, `README.md`,
    `LICENSE` and `package.json` ship. `app/`, `test/` and `examples/` do not.
@@ -19,6 +20,8 @@ what lets the same file run in Node and in the browser app.
    `git clone . /tmp/svgvs-verifyN && cd $_ && npm install && npm test && npm run examples`.
 5. If `app/index.html` changed: `npm start`, open the page, and check the
    browser console. Nothing automated covers the app.
+   If `src/reduce.js` changed: also compare pixels in a browser (see the
+   gotcha on `prune` and `cut` below). No Node test renders anything.
 6. Commit, push, close the issue with a comment naming the commit SHA.
 
 CI (`.github/workflows/ci.yml`) runs steps 1 to 3 in that order; match it
@@ -30,7 +33,33 @@ locally.
   is that everything except the added wrapper is the original text, byte for
   byte (the test "the original document is preserved byte for byte" and
   example 01 hold this). `parseRoot()` scans only the prolog and the root open
-  tag; keep it that way.
+  tag; keep it that way. `src/reduce.js` does build a tree, but only of
+  offsets into the text: its output is the original text with spans cut out
+  or one open tag replaced. It runs only for `prune` and `cut`.
+- **`prune` and `cut` must be unable to change how a piece looks.** Every rule
+  in `reduce.js` is "touch it only if the text proves it is safe; otherwise
+  leave it for the clip". When adding a case, add the way it can go wrong to
+  the tests "prune keeps anything whose extent it cannot be sure of" or "cut
+  leaves a shape whole when trimming it could change how it looks". Then
+  check in a browser: draw each piece of `test/fixtures/reduce.svg` with and
+  without the option to a canvas and compare. `prune` must match exactly;
+  `cut` may differ only by antialiasing on curved edges (a `<circle>` and the
+  same circle as a path do not rasterize identically).
+- **`reduce.js` reads no more into an attribute than a browser does.** A
+  browser ignores a transform it cannot parse and draws a path only up to its
+  first error, so `numberList()` and `parsePath()` are strict on purpose
+  (one comma between numbers, none after a command letter, no `0x10`). Being
+  lenient there puts a shape where it is not. Likewise the content of a piece
+  sits inside the added `<g>`, so `analyze()` resolves styles through a
+  stand-in `g`: a rule such as `g { stroke: red }` reaches everything.
+- **A trimmed shape keeps its winding.** `trimSub()` clips each subpath on its
+  own and joins the pieces along the cut line; that preserves the winding
+  number at every point inside the half-plane, which is what keeps both
+  `nonzero` and `evenodd` fills right. Merging or reordering subpaths breaks
+  it.
+- **`cut` deliberately overshoots the cut** by `overlap + cutMargin`, so the
+  edge of a piece is still drawn by the clip alone. Trimming exactly on the
+  line antialiases the edge twice. Don't "tidy" the margin away.
 - **Shapes inside one clip path union only if they wind the same way.** The
   overlap band is quads plus circles in a single nonzero-filled path. The
   quads come out counter-clockwise on screen, so the circle arcs use sweep
@@ -62,10 +91,13 @@ A change is done when all of the following hold, not just when tests pass:
 
 ## Non-goals
 
-- **Cutting the geometry itself** (splitting paths, outlining strokes and
-  text). svgvs clips so that nothing has to be converted; a geometric cutter
-  is a different tool with different trade-offs. See the README's
+- **Converting what is drawn into something else** (outlining strokes and
+  text, flattening filters or masks, rasterizing). svgvs clips so that nothing
+  has to be converted. `cut` trims only what can be trimmed without
+  converting: filled shapes with no stroke. See the README's
   `## Honest limitations`.
+- **Reducing by default.** Without `prune` or `cut` the output is the original
+  text plus the wrapper, and that stays the default.
 - **Sanitizing input.** Scripts and external references pass through.
 
 ## Releases

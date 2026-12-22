@@ -115,6 +115,13 @@
     <legend>Output</legend>
     <label title="Extend every piece past each cut by this many user units, to hide the seam when the pieces are put back together">Overlap <input type="number" id="overlap" min="0" step="any" value="0"></label>
     <label class="inline" title="Set each file's viewBox to its own piece instead of keeping the original frame"><input type="checkbox" id="crop"> Crop each file to its piece</label>
+    <label title="What to do with the parts of the picture a piece does not show. Hiding keeps every file a complete copy of the original. Removing makes the files smaller, and only touches what it can remove without changing how the piece looks.">Hidden parts
+      <select id="reduce">
+        <option value="">Keep, hidden by the clip</option>
+        <option value="prune">Remove elements outside the piece</option>
+        <option value="cut">Remove, and trim shapes at straight cuts</option>
+      </select>
+    </label>
   </fieldset>
   <fieldset>
     <legend>Preview</legend>
@@ -286,7 +293,8 @@ import * as SplitSvg from '../src/index.js';
   }
 
   function options() {
-    return { overlap: Math.max(0, +$('overlap').value || 0), crop: $('crop').checked };
+    const reduce = $('reduce').value;
+    return { overlap: Math.max(0, +$('overlap').value || 0), crop: $('crop').checked, prune: reduce === 'prune', cut: reduce === 'cut' };
   }
 
   /** Position the piece images (pushed apart) and the numbered badges. */
@@ -308,7 +316,7 @@ import * as SplitSvg from '../src/index.js';
     if (!state) return;
     let r;
     try {
-      r = SplitSvg.splitSvg(state.preview, state.cuts, { overlap: options().overlap, resolution: 96 });
+      r = SplitSvg.splitSvg(state.preview, state.cuts, Object.assign(options(), { crop: false, resolution: 96 }));
     } catch (err) {
       setStatus(err.message, true);
       return;
@@ -335,6 +343,16 @@ import * as SplitSvg from '../src/index.js';
     const c = state.canvas;
     notes.push('Canvas ' + round(c.width) + ' × ' + round(c.height) + ' user units.');
     if (n === 1) notes.push('The cuts do not divide the canvas.');
+    if (r.reduced && !r.reduced.applied) {
+      notes.push('Nothing was removed, because ' + r.reduced.reason + '. The pieces are clipped only.');
+    } else if (r.reduced) {
+      const sum = (key) => r.pieces.reduce((t, p) => t + p[key], 0);
+      const size = (pieces) => pieces.reduce((t, p) => t + p.svg.length, 0);
+      const before = size(SplitSvg.splitSvg(state.preview, state.cuts, { overlap: options().overlap, resolution: 96 }).pieces);
+      notes.push('Removed ' + sum('removed') + ' and trimmed ' + sum('trimmed') + ' elements across the pieces; the files are ' +
+        Math.round((100 * size(r.pieces)) / before) + '% of the size they would be clipped only.' +
+        (size(r.pieces) > before ? ' (A trimmed shape is a path, which can take more text than the shape it replaces.)' : ''));
+    }
     if (c.source === 'default') notes.push('This SVG has no viewBox or absolute size, so a 300 × 150 canvas is assumed.');
     if (/<script[\s>]|<foreignObject[\s>]|<image[\s>]/i.test(state.text)) {
       notes.push('Scripts and linked images do not run or load in this preview, but they are kept in the downloaded files.');
@@ -496,6 +514,7 @@ import * as SplitSvg from '../src/index.js';
   });
   $('gap').addEventListener('input', () => state && layoutPieces());
   $('overlap').addEventListener('input', () => render(false));
+  $('reduce').addEventListener('change', () => render(false));
 
   // ---- Output -----------------------------------------------------------
 

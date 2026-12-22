@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.0 (2026-12-22)
+
+Added in [#8](https://github.com/johnhenry/svgvs/pull/8). Nothing changes
+unless one of the new options is passed: the default output is still the
+original text plus the clip wrapper.
+
+- **`prune` deletes what a piece does not show.** Shapes wholly outside a
+  piece are removed, measured with their transforms and the reach of their
+  strokes, and then the gradients, patterns, clip paths, masks, filters,
+  markers and symbols nothing refers to any more. Works against straight and
+  curved cuts. Closes [#4](https://github.com/johnhenry/svgvs/issues/4).
+- **`cut` also trims filled shapes at straight cuts.** The shape becomes a
+  `<path>` that stops just past the cut (`cutMargin`), with curves kept as
+  curves. A gradient sized by the shape's box is pinned where it was by a new
+  gradient that borrows the original's stops.
+- **Both leave alone whatever they cannot be sure of**, and the clip stays, so
+  a reduced piece looks like a clipped one. Text, stroked shapes, images and
+  anything filtered, masked, animated or referenced are never trimmed; a
+  document with a script or with CSS that moves elements is not reduced at
+  all, and `result.reduced` says why. Shapes that cross a curved cut are not
+  trimmed yet ([#6](https://github.com/johnhenry/svgvs/issues/6)), and groups
+  left empty are kept ([#7](https://github.com/johnhenry/svgvs/issues/7)).
+- **What they will not guess at.** A document with an event handler
+  attribute, an animated root element, or a `<style>` limited by `media` or
+  `type` is not reduced. Transforms, path data and point lists are read
+  strictly, since a browser ignores or cuts short what it cannot parse. Style
+  rules that reach the content through the clip group the split adds
+  (`g { stroke: ... }`) are taken into account, definitions the root element
+  refers to are kept, and against a curved cut `prune` allows for the
+  distance between the curve and the outline it is tested with. `cut` writes
+  numbers to twelve significant digits, so drawings far from the origin keep
+  their place, and leaves a shape whole when a rule for `path` or an attribute
+  selector would treat the new path differently.
+- **New in the result:** `removed` and `trimmed` on each piece, and `reduced`
+  (`{ applied, reason }`) on the result, present only when `prune` or `cut`
+  was asked for.
+- **`--prune`, `--cut` and `--cut-margin`** on the command line, and a
+  "Hidden parts" choice in the visual app.
+- **Not a privacy tool.** These options reduce files; they do not guarantee
+  that nothing from the rest of the drawing remains. See the README's
+  Honest limitations.
+
 ## 0.0.0 (2026-12-22)
 
 First npm distribution. `@johnhenry/svgvs` is a new package: it was never

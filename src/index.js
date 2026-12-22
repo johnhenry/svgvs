@@ -29,6 +29,8 @@
  * letter per cut ("ab" = side a of the first cut, side b of the second).
  */
 
+import { analyze, reducePiece } from './reduce.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
 const WS = /\s/;
@@ -268,6 +270,22 @@ function bezierAt(s, t) {
     a * s[0][0] + b * s[1][0] + c * s[2][0] + d * s[3][0],
     a * s[0][1] + b * s[1][1] + c * s[2][1] + d * s[3][1],
   ];
+}
+
+/**
+ * How far the flattened cut (CURVE_STEPS chords to a segment) can lie from
+ * the curve itself, which is what the clip path follows. A chord over a
+ * parameter step h strays at most h^2 / 8 times the largest second derivative.
+ */
+function flatteningError(cut) {
+  let worst = 0;
+  for (const s of segmentsOf(cut)) {
+    if (s.length !== 4) continue;
+    for (let k = 0; k < 2; k++) {
+      worst = Math.max(worst, Math.hypot(s[k][0] - 2 * s[k + 1][0] + s[k + 2][0], s[k][1] - 2 * s[k + 1][1] + s[k + 2][1]));
+    }
+  }
+  return (0.75 * worst) / (CURVE_STEPS * CURVE_STEPS);
 }
 
 function pointInPolygon(poly, x, y) { // even-odd
@@ -549,10 +567,26 @@ function asCutList(cuts) {
  *                      when a cut has more than two points (default 256). A
  *                      piece thinner than a cell can be missed.
  *          idBase      id prefix for the clip paths (made unique if taken).
+ *          prune       delete the elements that lie wholly outside each piece,
+ *                      and the definitions nothing uses any more (default
+ *                      false). Only elements whose position can be worked out
+ *                      from the text are removed; the rest stay, clipped.
+ *          cut         prune, and also trim filled shapes without a stroke at
+ *                      the straight cuts, so that what is left of them is a
+ *                      path that stops near the cut (default false). Shapes
+ *                      crossing a curved cut are left whole, and so are
+ *                      stroked shapes, text and images: the clip hides them.
+ *          cutMargin   how far past a cut a trimmed shape still reaches, in
+ *                      user units (default 0.5% of the canvas diagonal). The
+ *                      clip hides this margin; it keeps the edge of the piece
+ *                      drawn by the clip alone, exactly as without `cut`.
  *
  * Returns { pieces, canvas, cuts }. Each piece is { key, svg, bounds,
  * centroid, area } where area is the fraction of the canvas. Empty pieces
- * are left out. With a single cut, result.a and result.b are the two SVG
+ * are left out. With prune or cut, each piece also has `removed` and
+ * `trimmed` (how many elements were deleted and trimmed) and the result has
+ * `reduced`: { applied, reason }, where reason says why a document was left
+ * alone (for example, it contains a script). With a single cut, result.a and result.b are the two SVG
  * strings (null when that side is empty).
  */
 export function splitSvg(svgText, cuts, options) {
@@ -578,8 +612,46 @@ export function splitSvg(svgText, cuts, options) {
   const nsEdits = namespaceEdits(svgText, root);
   const bands = overlap > 0 ? geoms.map((g) => '<' + p + 'path d="' + bandPath(g.flat, overlap) + '"/>') : null;
 
+  // Reducing (prune, cut): read the document once, then work out each piece.
+  const wantReduce = !!(opts.prune || opts.cut);
+  let doc = null;
+  let reduced = null;
+  if (wantReduce) {
+    doc = root.selfClosing ? { reason: 'the document is empty' } : analyze(inner, root.attrs, p);
+    reduced = doc.reason ? { applied: false, reason: doc.reason } : { applied: true, reason: null };
+    if (doc.reason) doc = null;
+  }
+  const margin = opts.cutMargin != null && isFinite(+opts.cutMargin)
+    ? Math.max(0, +opts.cutMargin)
+    : Math.hypot(canvas.width, canvas.height) / 200;
+
   const pieces = found.map((piece) => {
     const edits = Object.assign({}, nsEdits, opts.crop ? cropEdits(root, canvas, piece.bounds) : null);
+    let content = inner;
+    let extra = '';
+    const counts = wantReduce ? { removed: 0, trimmed: 0 } : null;
+    if (doc) {
+      const region = { planes: [], polys: [], slack: 0, overlap, margin };
+      geoms.forEach((g, i) => {
+        const side = piece.key[i];
+        if (!g.straight) {
+          region.polys.push(g.poly[side]);
+          region.slack = Math.max(region.slack, flatteningError(list[i]));
+          return;
+        }
+        const P = list[i].points;
+        const len = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]);
+        const s = side === 'a' ? 1 : -1;
+        region.planes.push({ x: P[0][0], y: P[0][1], nx: (-(P[1][1] - P[0][1]) / len) * s, ny: ((P[1][0] - P[0][0]) / len) * s });
+      });
+      const taken = new Set(used);
+      const r = reducePiece(doc, region, { cut: !!opts.cut, newId: () => freshId(taken, base + '-fill') });
+      content = r.inner;
+      extra = r.defs;
+      counts.removed = r.removed;
+      counts.trimmed = r.trimmed;
+      if (r.needsXlink && getAttr(root, 'xmlns:xlink') === null) edits['xmlns:xlink'] = XLINK_NS;
+    }
     let defs = '';
     let open = '';
     let close = '';
@@ -589,10 +661,11 @@ export function splitSvg(svgText, cuts, options) {
       open += '<' + p + 'g clip-path="url(#' + ids[i] + ')"' + (i === 0 ? ' data-split-piece="' + piece.key + '"' : '') + '>';
       close += '</' + p + 'g>';
     });
-    return Object.assign({ svg: before + editOpenTag(svgText, root, edits) + defs + open + inner + close + tail }, piece);
+    return Object.assign({ svg: before + editOpenTag(svgText, root, edits) + defs + extra + open + content + close + tail }, piece, counts);
   });
 
   const result = { pieces, canvas, cuts: list };
+  if (reduced) result.reduced = reduced;
   if (list.length === 1) {
     for (const side of ['a', 'b']) {
       const hit = pieces.find((x) => x.key === side);

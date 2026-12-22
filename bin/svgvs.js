@@ -3,7 +3,7 @@
  * Split an SVG file into separate files along one or more cuts.
  *
  *   svgvs input.svg [--line x1,y1,x2,y2] [--curve "x,y x,y x,y"] [--polyline "x,y x,y x,y"]
- *                         [--overlap n] [--crop] [--out prefix]
+ *                         [--overlap n] [--crop] [--prune] [--cut] [--cut-margin n] [--out prefix]
  *
  *   --line      a straight cut through two points
  *   --curve     a smooth curved cut through two or more points
@@ -13,6 +13,9 @@
  *               is --line 50%,0,50%,100% (a vertical cut down the middle).
  *   --overlap   extend every piece past each cut by n user units
  *   --crop      crop each file's viewBox to its own piece
+ *   --prune     delete elements wholly outside each piece, and unused definitions
+ *   --cut       prune, and trim filled shapes without a stroke at the straight cuts
+ *   --cut-margin  how far past a cut a trimmed shape still reaches (user units)
  *   --out       output prefix (default: the input path without .svg);
  *               writes <prefix>-1.svg, <prefix>-2.svg, ...
  */
@@ -21,7 +24,7 @@ import { splitSvg } from '../src/index.js';
 
 function usage(message) {
   if (message) console.error('Error: ' + message + '\n');
-  console.error('Usage: svgvs input.svg [--line x1,y1,x2,y2] [--curve "x,y x,y ..."] [--polyline "x,y x,y ..."] [--overlap n] [--crop] [--out prefix]');
+  console.error('Usage: svgvs input.svg [--line x1,y1,x2,y2] [--curve "x,y x,y ..."] [--polyline "x,y x,y ..."] [--overlap n] [--crop] [--prune] [--cut] [--cut-margin n] [--out prefix]');
   process.exit(message ? 1 : 0);
 }
 
@@ -50,6 +53,9 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--polyline') cuts.push({ points: points(args[++i], a), smooth: false });
   else if (a === '--overlap') options.overlap = parseFloat(args[++i]);
   else if (a === '--crop') options.crop = true;
+  else if (a === '--prune') options.prune = true;
+  else if (a === '--cut') options.cut = true;
+  else if (a === '--cut-margin') options.cutMargin = parseFloat(args[++i]);
   else if (a === '--out' || a === '-o') out = args[++i];
   else if (a.startsWith('-')) usage('Unknown option ' + a);
   else if (input === null) input = a;
@@ -64,8 +70,12 @@ try {
   result.pieces.forEach((piece, i) => {
     const file = prefix + '-' + (i + 1) + '.svg';
     fs.writeFileSync(file, piece.svg);
-    console.log(file + '  (' + (piece.area * 100).toFixed(1) + '% of the canvas)');
+    const reduced = piece.removed === undefined ? '' : ', ' + piece.removed + ' removed, ' + piece.trimmed + ' trimmed';
+    console.log(file + '  (' + (piece.area * 100).toFixed(1) + '% of the canvas' + reduced + ')');
   });
+  if (result.reduced && !result.reduced.applied) {
+    console.error('Note: nothing was removed or trimmed, because ' + result.reduced.reason + '. The pieces are clipped only.');
+  }
   if (result.pieces.length < 2) console.error('Note: the cuts do not divide the canvas, so there is only one piece.');
   if (result.canvas.source === 'default') {
     console.error('Note: the SVG has no viewBox or absolute size; percentages assumed a 300x150 canvas.');
