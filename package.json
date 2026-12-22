@@ -1,0 +1,50 @@
+{
+  "name": "@johnhenry/svgvs",
+  "version": "0.0.0",
+  "description": "Scalable vector graphics visual segmentation: split an SVG into independent SVG files along straight or curved cuts, without converting text, strokes, gradients or filters.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./src/index.d.ts",
+  "bin": {
+    "svgvs": "bin/svgvs.js"
+  },
+  "files": [
+    "src/",
+    "bin/"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "start": "node scripts/serve.mjs",
+    "examples": "for f in examples/[0-9]*.mjs; do node \"$f\" || exit 1; done",
+    "example:01": "node examples/01-each-half-is-the-original-document-plus-one-clip.mjs",
+    "example:02": "node examples/02-two-crossing-cuts-make-four-pieces.mjs",
+    "example:03": "node examples/03-a-curved-cut-still-covers-the-canvas-exactly-once.mjs"
+  },
+  "keywords": [
+    "svg",
+    "split",
+    "cut",
+    "slice",
+    "clip-path",
+    "segmentation",
+    "tiling",
+    "no-build"
+  ],
+  "author": "John Henry",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/johnhenry/svgvs.git"
+  },
+  "homepage": "https://opensource.johnhenry.me/svgvs/",
+  "bugs": "https://github.com/johnhenry/svgvs/issues",
+  "engines": {
+    "node": ">=26.0.0"
+  }
+}

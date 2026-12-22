@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The family's concurrency-cancel block lives in the reusable workflow
+# (johnhenry/workflows ci.yml@v1, group ci-<workflow>-<ref>). Don't repeat it
+# here: the same group at both levels is rejected as a deadlock before the
+# run starts.
+
+jobs:
+  test:
+    uses: johnhenry/workflows/.github/workflows/ci.yml@v1
+    with:
+      # engines.node >=26.0.0 -- test the floor version directly.
+      node-versions: '["26"]'
+      os: '["ubuntu-latest"]'
+      # No dependencies, so no lockfile is committed.
+      install-command: npm install
+      node-cache: ""
+      gate-commands: |
+        npm test
+        npm run examples
+        npm pack --dry-run

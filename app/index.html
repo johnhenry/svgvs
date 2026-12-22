@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>svgvs: split an SVG into pieces</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f2ee; --panel: #fffdfa; --ink: #1d1b18; --muted: #6f6a62; --rule: #dedad2;
+    --cut: #e5484d; --a: #2b6fd6; --b: #c2610c; --check: #e9e6df;
+    --radius: 10px;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171614; --panel: #201f1c; --ink: #eeebe5; --muted: #a09a90; --rule: #37342f;
+      --cut: #ff6369; --a: #6ea8ff; --b: #f0a35e; --check: #2a2825; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 20px; border-bottom: 1px solid var(--rule); }
+  h1 { font-size: 17px; margin: 0 auto 0 0; letter-spacing: .01em; }
+  h1 span { color: var(--cut); }
+  button, .btn { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--rule); border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+  button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; padding: 16px 20px 0; }
+  .pane { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .pane h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--rule); display: flex; justify-content: space-between; gap: 12px; }
+  .pane h2 small { font-weight: 400; text-transform: none; letter-spacing: 0; }
+  .stage-wrap { flex: 1; display: grid; place-items: center; padding: 44px; min-height: 260px; overflow: hidden; }
+  .stage { position: relative; --ar: 1.5; aspect-ratio: var(--ar); width: min(100%, calc(52vh * var(--ar))); }
+  .stage img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; pointer-events: none; }
+  #stage { cursor: crosshair; touch-action: none; outline: 1px solid var(--rule);
+    background: repeating-conic-gradient(var(--check) 0 25%, transparent 0 50%) 0 0 / 18px 18px; }
+  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+  #overlay path { vector-effect: non-scaling-stroke; fill: none; }
+  #overlay .under { stroke: #fff; stroke-width: 4; opacity: .8; }
+  #overlay .over { stroke: #777; stroke-width: 2; stroke-dasharray: 7 5; }
+  #overlay .over.sel { stroke: var(--cut); }
+  .handle { position: absolute; width: 20px; height: 20px; padding: 0; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid #fff; background: #777; box-shadow: 0 1px 4px rgb(0 0 0 / .45); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; color: var(--cut); font-size: 13px; font-weight: 700; line-height: 1; }
+  .handle.sel { background: var(--cut); }
+  .handle.mid { width: 16px; height: 16px; margin: -8px 0 0 -8px; background: #fff; border-color: var(--cut); opacity: .85; }
+  body.dragging, body.dragging .handle { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+  .badge { position: absolute; min-width: 22px; height: 22px; padding: 0 5px; transform: translate(-50%, -50%); border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--a); pointer-events: none; box-shadow: 0 1px 3px rgb(0 0 0 / .4); }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 20px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px 22px; padding: 16px 20px; }
+  fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+  legend { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 0; margin-bottom: 6px; }
+  label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  label.inline { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--ink); padding-bottom: 6px; }
+  select { font: inherit; padding: 5px 7px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  input[type=text] { width: 250px; }
+  input[type=number], input[type=text] { font: inherit; font-variant-numeric: tabular-nums; padding: 5px 7px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  input[type=number] { width: 86px; padding: 5px 7px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  input[type=range] { width: 130px; accent-color: var(--cut); }
+  .downloads { margin-left: auto; justify-content: flex-end; }
+  #status { padding: 0 20px 20px; color: var(--muted); min-height: 2.6em; }
+  #status.error { color: var(--cut); }
+  dialog { border: 1px solid var(--rule); border-radius: var(--radius); background: var(--panel); color: var(--ink); width: min(640px, 92vw); padding: 18px; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog h2 { margin: 0 0 10px; font-size: 16px; }
+  textarea { width: 100%; height: 240px; font: 12px/1.4 ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); resize: vertical; }
+  dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 12px 0 0; }
+  body.dropping::after { content: "Drop the SVG to load it"; position: fixed; inset: 10px; display: grid; place-items: center; font-size: 20px; font-weight: 600; border: 3px dashed var(--cut); border-radius: 14px; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>svg<span>vs</span></h1>
+  <button id="openBtn" type="button">Open SVG…</button>
+  <button id="pasteBtn" type="button">Paste code…</button>
+  <button id="sampleBtn" type="button">Load sample</button>
+  <input id="file" type="file" accept=".svg,image/svg+xml" hidden>
+</header>
+
+<main>
+  <section class="pane" aria-labelledby="h-original">
+    <h2 id="h-original">Original <small>Drag points to move them; drag a + to bend the cut</small></h2>
+    <div class="stage-wrap">
+      <div class="stage" id="stage">
+        <img id="srcImg" alt="The loaded SVG">
+        <svg id="overlay" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="badges" aria-hidden="true"></div>
+        <div id="handles"></div>
+      </div>
+    </div>
+  </section>
+  <section class="pane" aria-labelledby="h-result">
+    <h2 id="h-result">Pieces <small>The output files, pulled apart</small></h2>
+    <div class="stage-wrap">
+      <div class="stage" id="result"></div>
+    </div>
+  </section>
+</main>
+
+<form class="controls" id="controls" onsubmit="return false">
+  <fieldset>
+    <legend>Cuts</legend>
+    <label>Selected <select id="cutSel"></select></label>
+    <button type="button" id="addCut">Add cut</button>
+    <button type="button" id="removeCut">Remove cut</button>
+  </fieldset>
+  <fieldset>
+    <legend>Selected cut</legend>
+    <label>Points (x,y pairs, user units) <input type="text" id="pts" spellcheck="false" autocomplete="off"></label>
+    <label class="inline" title="Draw a smooth curve through the points instead of straight segments"><input type="checkbox" id="curved" checked> Curved</label>
+    <button type="button" data-preset="v">Vertical</button>
+    <button type="button" data-preset="h">Horizontal</button>
+    <button type="button" data-preset="d">Diagonal</button>
+  </fieldset>
+  <fieldset>
+    <legend>Output</legend>
+    <label title="Extend every piece past each cut by this many user units, to hide the seam when the pieces are put back together">Overlap <input type="number" id="overlap" min="0" step="any" value="0"></label>
+    <label class="inline" title="Set each file's viewBox to its own piece instead of keeping the original frame"><input type="checkbox" id="crop"> Crop each file to its piece</label>
+  </fieldset>
+  <fieldset>
+    <legend>Preview</legend>
+    <label>Separation <input type="range" id="gap" min="0" max="80" value="28"></label>
+  </fieldset>
+  <fieldset class="downloads" id="downloads"></fieldset>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+
+<dialog id="pasteDialog">
+  <form method="dialog">
+    <h2>Paste SVG code</h2>
+    <textarea id="pasteText" placeholder="&lt;svg ...&gt; ... &lt;/svg&gt;" spellcheck="false" aria-label="SVG code"></textarea>
+    <menu>
+      <button value="cancel" type="submit">Cancel</button>
+      <button value="load" type="submit" class="primary">Load</button>
+    </menu>
+  </form>
+</dialog>
+
+<script type="module">
+import * as SplitSvg from '../src/index.js';
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), result = $('result'), overlay = $('overlay');
+  const SAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd166"/><stop offset=".55" stop-color="#ef476f"/><stop offset="1" stop-color="#5a2a82"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".35" cy=".35" r=".8">
+      <stop offset="0" stop-color="#fff7d6"/><stop offset="1" stop-color="#ffb703"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <style>
+    .label { font: 700 44px system-ui, sans-serif; letter-spacing: 4px; fill: #fff; }
+    .wave { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 2 12; }
+  </style>
+  <rect width="480" height="320" rx="24" fill="url(#sky)"/>
+  <circle cx="240" cy="120" r="64" fill="url(#sun)" filter="url(#shadow)"/>
+  <path class="wave" d="M30 220 C 110 180, 170 260, 240 220 S 370 180, 450 220"/>
+  <text class="label" x="240" y="286" text-anchor="middle">SPLIT ME</text>
+</svg>`;
+
+  let state = null;          // { text, name, canvas, preview, cuts: [{ points: [[x, y]], smooth }], sel, pieces }
+  let pending = false;
+  let drag = null;           // { ci, pi } while a point is being dragged
+  const handleBox = $('handles'), badgeBox = $('badges'), dlBox = $('downloads');
+
+  function setStatus(message, isError) {
+    $('status').textContent = message;
+    $('status').classList.toggle('error', !!isError);
+  }
+
+  function blobUrl(text) {
+    return URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+  }
+
+  function setImage(img, text) {
+    const old = img._url;
+    img._url = blobUrl(text);
+    if (old) {
+      const done = () => URL.revokeObjectURL(old);
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+    }
+    img.src = img._url;
+  }
+
+  /** Make `box` hold exactly `count` children, creating them with `make`. */
+  function pool(box, count, make) {
+    while (box.children.length < count) box.append(make());
+    while (box.children.length > count) box.lastElementChild.remove();
+    return box.children;
+  }
+
+  // ---- Loading ----------------------------------------------------------
+
+  function presetCut(kind, frac) {
+    const c = state.canvas, r = c.x + c.width, b = c.y + c.height;
+    const f = frac === undefined ? 0.5 : frac;
+    const px = c.x + c.width * f, py = c.y + c.height * f;
+    return {
+      v: [[px, c.y], [px, b]],
+      h: [[r, py], [c.x, py]],
+      d: [[c.x, c.y], [r, b]],
+    }[kind];
+  }
+
+  function load(text, name) {
+    let canvas, preview;
+    try {
+      canvas = SplitSvg.getCanvas(text);
+      preview = SplitSvg.toPreview(text);
+    } catch (err) {
+      setStatus('Could not load that: ' + err.message + '.', true);
+      return;
+    }
+    state = { text, name: (name || 'image.svg').replace(/\.svg$/i, ''), canvas, preview, cuts: [], sel: 0, pieces: [] };
+    state.cuts.push({ points: presetCut('v'), smooth: true });
+    for (const el of [stage, result]) el.style.setProperty('--ar', canvas.width / canvas.height);
+    overlay.setAttribute('viewBox', [canvas.x, canvas.y, canvas.width, canvas.height].join(' '));
+    const img = $('srcImg');
+    setImage(img, preview);
+    img.addEventListener('error', () => {
+      setStatus('The browser could not render this SVG. It may not be well-formed XML.', true);
+    }, { once: true });
+    render(true);
+  }
+
+  async function loadFile(file) {
+    if (!file) return;
+    load(await file.text(), file.name);
+  }
+
+  // ---- Rendering --------------------------------------------------------
+
+  const round = (v) => {
+    const c = state.canvas;
+    const d = Math.max(0, 3 - Math.floor(Math.log10(Math.max(c.width, c.height))));
+    return +v.toFixed(Math.min(d, 6));
+  };
+  const pctX = (x) => ((x - state.canvas.x) / state.canvas.width) * 100 + '%';
+  const pctY = (y) => ((y - state.canvas.y) / state.canvas.height) * 100 + '%';
+
+  function render(writeFields) {
+    if (!state) return;
+    const sel = state.sel;
+    const desc = SplitSvg.describeCuts(state.canvas, state.cuts);
+    overlay.innerHTML = desc.map((d, i) =>
+      '<path class="under" d="' + d.d + '"/><path class="over' + (i === sel ? ' sel' : '') + '" d="' + d.d + '"/>').join('');
+
+    // One handle per point of every cut, plus a "+" on each segment of the selected cut.
+    const items = [];
+    state.cuts.forEach((cut, ci) => cut.points.forEach((p, pi) => items.push({ kind: 'pt', ci, i: pi, p })));
+    desc[sel].mids.forEach((p, si) => items.push({ kind: 'mid', ci: sel, i: si, p }));
+    const els = pool(handleBox, items.length, () => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      return b;
+    });
+    items.forEach((it, k) => {
+      const el = els[k];
+      el.className = 'handle ' + it.kind + (it.ci === sel ? ' sel' : '');
+      el.dataset.kind = it.kind; el.dataset.ci = it.ci; el.dataset.i = it.i;
+      el.style.left = pctX(it.p[0]); el.style.top = pctY(it.p[1]);
+      el.textContent = it.kind === 'mid' ? '+' : '';
+      el.setAttribute('aria-label', it.kind === 'mid'
+        ? 'Add a point to cut ' + (it.ci + 1) + ' here'
+        : 'Cut ' + (it.ci + 1) + ', point ' + (it.i + 1) + '. Drag or use the arrow keys to move; Delete removes it.');
+    });
+
+    const selEl = $('cutSel');
+    if (selEl.options.length !== state.cuts.length) {
+      selEl.innerHTML = state.cuts.map((_, i) => '<option value="' + i + '">Cut ' + (i + 1) + '</option>').join('');
+    }
+    selEl.value = sel;
+    $('removeCut').disabled = state.cuts.length < 2;
+    $('curved').checked = state.cuts[sel].smooth;
+    if (writeFields && document.activeElement !== $('pts')) {
+      $('pts').value = state.cuts[sel].points.map((p) => round(p[0]) + ',' + round(p[1])).join('  ');
+    }
+    layoutPieces();
+    if (!pending) { pending = true; requestAnimationFrame(updateResults); }
+  }
+
+  function options() {
+    return { overlap: Math.max(0, +$('overlap').value || 0), crop: $('crop').checked };
+  }
+
+  /** Position the piece images (pushed apart) and the numbered badges. */
+  function layoutPieces() {
+    const c = state.canvas, gap = +$('gap').value / 2;
+    const cx = c.x + c.width / 2, cy = c.y + c.height / 2;
+    const imgs = result.children, badges = badgeBox.children;
+    state.pieces.forEach((p, i) => {
+      const dx = p.centroid.x - cx, dy = p.centroid.y - cy;
+      const len = Math.hypot(dx, dy);
+      const ok = len > 1e-6 * Math.hypot(c.width, c.height);
+      if (imgs[i]) imgs[i].style.transform = ok ? 'translate(' + (dx / len) * gap + 'px,' + (dy / len) * gap + 'px)' : '';
+      if (badges[i]) { badges[i].style.left = pctX(p.centroid.x); badges[i].style.top = pctY(p.centroid.y); }
+    });
+  }
+
+  function updateResults() {
+    pending = false;
+    if (!state) return;
+    let r;
+    try {
+      r = SplitSvg.splitSvg(state.preview, state.cuts, { overlap: options().overlap, resolution: 96 });
+    } catch (err) {
+      setStatus(err.message, true);
+      return;
+    }
+    state.pieces = r.pieces;
+    const n = r.pieces.length;
+    const imgs = pool(result, n, () => document.createElement('img'));
+    const badges = pool(badgeBox, n, () => Object.assign(document.createElement('span'), { className: 'badge' }));
+    r.pieces.forEach((p, i) => {
+      setImage(imgs[i], p.svg);
+      imgs[i].alt = 'Piece ' + (i + 1);
+      badges[i].textContent = i + 1;
+    });
+    layoutPieces();
+
+    if (dlBox.dataset.count !== String(n)) {
+      dlBox.dataset.count = n;
+      dlBox.innerHTML = r.pieces.map((_, i) =>
+        '<button type="button" class="primary" data-piece="' + i + '">Download ' + (i + 1) + '</button>').join('') +
+        (n > 1 ? '<button type="button" data-piece="all">Download all</button>' : '');
+    }
+
+    const notes = [n + (n === 1 ? ' piece.' : ' pieces.')];
+    const c = state.canvas;
+    notes.push('Canvas ' + round(c.width) + ' × ' + round(c.height) + ' user units.');
+    if (n === 1) notes.push('The cuts do not divide the canvas.');
+    if (c.source === 'default') notes.push('This SVG has no viewBox or absolute size, so a 300 × 150 canvas is assumed.');
+    if (/<script[\s>]|<foreignObject[\s>]|<image[\s>]/i.test(state.text)) {
+      notes.push('Scripts and linked images do not run or load in this preview, but they are kept in the downloaded files.');
+    }
+    setStatus(notes.join(' '));
+  }
+
+  // ---- Cut editing ------------------------------------------------------
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  function toUser(e) {
+    const r = stage.getBoundingClientRect(), c = state.canvas;
+    return [
+      clamp(c.x + ((e.clientX - r.left) / r.width) * c.width, c.x, c.x + c.width),
+      clamp(c.y + ((e.clientY - r.top) / r.height) * c.height, c.y, c.y + c.height),
+    ];
+  }
+
+  const same = (p, q) => !!p && !!q && p[0] === q[0] && p[1] === q[1];
+
+  function movePoint(ci, pi, p, snap) {
+    const pts = state.cuts[ci].points;
+    if (snap) { // Shift: snap the angle to 15° steps around the neighbouring point
+      const o = pts[pi > 0 ? pi - 1 : 1];
+      const ang = Math.atan2(p[1] - o[1], p[0] - o[0]);
+      const dist = Math.hypot(p[0] - o[0], p[1] - o[1]);
+      const s = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+      p = [o[0] + Math.cos(s) * dist, o[1] + Math.sin(s) * dist];
+    }
+    if (same(p, pts[pi - 1]) || same(p, pts[pi + 1])) return;
+    pts[pi] = p;
+    render(true);
+  }
+
+  function removePoint(ci, pi) {
+    const pts = state.cuts[ci].points;
+    if (pts.length <= 2) return;
+    pts.splice(pi, 1);
+    if (same(pts[pi - 1], pts[pi])) pts.splice(pi, 1);
+    render(true);
+  }
+
+  function handleInfo(target) {
+    const el = target.closest && target.closest('.handle');
+    return el ? { el, kind: el.dataset.kind, ci: +el.dataset.ci, i: +el.dataset.i } : null;
+  }
+
+  /** Turn a "+" handle into a real point; returns the new point's index. */
+  function insertAt(h) {
+    const p = [parseFloat(h.el.style.left), parseFloat(h.el.style.top)];
+    const c = state.canvas;
+    state.cuts[h.ci].points.splice(h.i + 1, 0, [c.x + (p[0] / 100) * c.width, c.y + (p[1] / 100) * c.height]);
+    return h.i + 1;
+  }
+
+  handleBox.addEventListener('pointerdown', (e) => {
+    const h = handleInfo(e.target);
+    if (!h || e.button !== 0 || !state) return;
+    e.stopPropagation();
+    const pi = h.kind === 'mid' ? insertAt(h) : h.i;
+    state.sel = h.ci;
+    drag = { ci: h.ci, pi };
+    document.body.classList.add('dragging');
+    render(true);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (e.buttons === 0) { endDrag(); return; } // the release was missed (e.g. outside the window)
+    movePoint(drag.ci, drag.pi, toUser(e), e.shiftKey);
+  });
+  function endDrag() { drag = null; document.body.classList.remove('dragging'); }
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+
+  handleBox.addEventListener('click', (e) => { // keyboard activation of a "+" handle
+    const h = handleInfo(e.target);
+    if (h && h.kind === 'mid' && e.detail === 0) { insertAt(h); state.sel = h.ci; render(true); }
+  });
+  handleBox.addEventListener('dblclick', (e) => {
+    const h = handleInfo(e.target);
+    if (h && h.kind === 'pt') removePoint(h.ci, h.i);
+  });
+  handleBox.addEventListener('keydown', (e) => {
+    const h = handleInfo(e.target);
+    if (!h || h.kind !== 'pt' || !state) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removePoint(h.ci, h.i); return; }
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const c = state.canvas, step = (e.shiftKey ? 0.1 : 0.01) * Math.max(c.width, c.height);
+    const p = state.cuts[h.ci].points[h.i];
+    state.sel = h.ci;
+    movePoint(h.ci, h.i, [
+      clamp(p[0] + dir[0] * step, c.x, c.x + c.width),
+      clamp(p[1] + dir[1] * step, c.y, c.y + c.height),
+    ]);
+  });
+
+  // Drag on the picture to redraw the selected cut as a straight line.
+  let drawing = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !state) return;
+    drawing = { start: toUser(e), moved: false };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!drawing || !stage.hasPointerCapture(e.pointerId)) return;
+    const p = toUser(e), s = drawing.start;
+    const r = stage.getBoundingClientRect();
+    const px = Math.hypot(p[0] - s[0], p[1] - s[1]) * (r.width / state.canvas.width);
+    if (px < 4) return;
+    if (!drawing.moved) { drawing.moved = true; state.cuts[state.sel].points = [s, p]; }
+    movePoint(state.sel, 1, p, e.shiftKey);
+  });
+  stage.addEventListener('lostpointercapture', () => { drawing = null; });
+
+  $('pts').addEventListener('input', () => {
+    if (!state) return;
+    const v = $('pts').value.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (v.length < 4 || v.length % 2 || v.some((x) => !isFinite(x))) return;
+    const pts = [];
+    for (let i = 0; i < v.length; i += 2) {
+      const p = [v[i], v[i + 1]];
+      if (!same(p, pts[pts.length - 1])) pts.push(p);
+    }
+    if (pts.length < 2) return;
+    state.cuts[state.sel].points = pts;
+    render(false);
+  });
+  $('pts').addEventListener('blur', () => state && render(true));
+  $('curved').addEventListener('change', () => {
+    if (!state) return;
+    state.cuts[state.sel].smooth = $('curved').checked;
+    render(false);
+  });
+  $('cutSel').addEventListener('change', () => { state.sel = +$('cutSel').value; render(true); });
+  $('addCut').addEventListener('click', () => {
+    if (!state) return;
+    const pts = state.cuts[state.sel].points;
+    const a = pts[0], b = pts[pts.length - 1];
+    const vertical = Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]);
+    const frac = [0.5, 0.33, 0.67, 0.25, 0.75][state.cuts.length % 5];
+    state.cuts.push({ points: presetCut(vertical ? 'h' : 'v', state.cuts.length < 2 ? 0.5 : frac), smooth: true });
+    state.sel = state.cuts.length - 1;
+    render(true);
+  });
+  $('removeCut').addEventListener('click', () => {
+    if (!state || state.cuts.length < 2) return;
+    state.cuts.splice(state.sel, 1);
+    state.sel = Math.min(state.sel, state.cuts.length - 1);
+    render(true);
+  });
+  $('controls').addEventListener('click', (e) => {
+    const preset = e.target.dataset && e.target.dataset.preset;
+    if (!preset || !state) return;
+    state.cuts[state.sel].points = presetCut(preset);
+    render(true);
+  });
+  $('gap').addEventListener('input', () => state && layoutPieces());
+  $('overlap').addEventListener('input', () => render(false));
+
+  // ---- Output -----------------------------------------------------------
+
+  function save(text, filename) {
+    const a = document.createElement('a');
+    a.href = blobUrl(text);
+    a.download = filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  dlBox.addEventListener('click', (e) => {
+    const which = e.target.dataset && e.target.dataset.piece;
+    if (which === undefined || !state) return;
+    const pieces = SplitSvg.splitSvg(state.text, state.cuts, options()).pieces;
+    const list = which === 'all' ? pieces.map((_, i) => i) : [+which];
+    list.forEach((i, k) => {
+      if (pieces[i]) setTimeout(() => save(pieces[i].svg, state.name + '-' + (i + 1) + '.svg'), k * 250);
+    });
+  });
+
+  // ---- Input sources ----------------------------------------------------
+
+  $('openBtn').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', () => { loadFile($('file').files[0]); $('file').value = ''; });
+  $('sampleBtn').addEventListener('click', () => load(SAMPLE, 'sample.svg'));
+  $('pasteBtn').addEventListener('click', () => { $('pasteText').value = ''; $('pasteDialog').showModal(); });
+  $('pasteDialog').addEventListener('close', () => {
+    const text = $('pasteText').value.trim();
+    if ($('pasteDialog').returnValue === 'load' && text) load(text, 'pasted.svg');
+  });
+  document.addEventListener('paste', (e) => {
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    const text = (e.clipboardData.getData('text/plain') || '').trim();
+    if (/<svg[\s>]/i.test(text)) { e.preventDefault(); load(text, 'pasted.svg'); }
+  });
+
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('dropping'); });
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    document.body.classList.remove('dropping');
+    loadFile(e.dataTransfer.files[0]);
+  });
+
+  load(SAMPLE, 'sample.svg');
+})();
+</script>
+</body>
+</html>
