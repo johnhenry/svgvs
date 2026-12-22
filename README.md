@@ -48,9 +48,6 @@ name, so `0.0.0` is its first release, not a renamed one. The unscoped
 `svgvs` on npm is an unrelated package by another author: always use the
 scoped name, including with `npx`.
 
-Until the first release is on npm, install from GitHub:
-`npm install github:johnhenry/svgvs`.
-
 ## Quick start
 
 ```js
