@@ -32,6 +32,7 @@ function decode(value) {
   const out = value.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, body) => {
     if (body[0] === '#') {
       const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      if (!(code >= 0 && code <= 0x10ffff)) { bad = true; return m; }
       return String.fromCodePoint(code);
     }
     if (Object.prototype.hasOwnProperty.call(ENTITIES, body)) return ENTITIES[body];
@@ -141,7 +142,7 @@ function textOf(text, node) {
 
 // Properties that move, resize or extend what an element draws. If a style
 // sheet or a style attribute sets one, positions cannot be trusted.
-const MOVING = /(?:^|[;{\s])(transform|transform-origin|transform-box|translate|rotate|scale|zoom|offset(?:-[a-z]+)?|d|cx|cy|r|rx|ry|x|y|width|height|filter|backdrop-filter|animation(?:-[a-z]+)?|transition(?:-[a-z]+)?|marker(?:-[a-z]+)?|vector-effect|mask(?:-[a-z]+)?|clip-path)\s*:/i;
+const MOVING = /(?:^|[;{\s])(?:-[a-z]+-)?(transform|transform-origin|transform-box|translate|rotate|scale|zoom|offset(?:-[a-z]+)?|d|cx|cy|r|rx|ry|x|y|width|height|filter|backdrop-filter|animation(?:-[a-z]+)?|transition(?:-[a-z]+)?|marker(?:-[a-z]+)?|vector-effect|mask(?:-[a-z]+)?|clip-path)\s*:/i;
 // Selectors whose match depends on an element's siblings: removing one element would change another's style.
 const STRUCTURAL = /:(?:nth|first|last|only|empty|has|not|is|where)|[+~]/i;
 
@@ -162,16 +163,25 @@ function styleOf(node) {
 }
 
 /**
- * Read every style sheet. Returns { rules, typeNames } or { blocked: reason }.
- * A rule is { selectors, decls, order }.
+ * Read every style sheet. Returns { rules, typeNames, attrSelectors } or
+ * { blocked: reason }. A rule is { selectors, decls, order }; typeNames are
+ * the tag names selectors use, and attrSelectors says whether any selector
+ * looks at attributes (both matter when a shape is rewritten as a path).
  */
 function readSheets(text, tree) {
   const rules = [];
   const typeNames = new Set();
   let blocked = null;
+  let attrSelectors = false;
   let order = 0;
   walk(tree, (node) => {
     if (node.name !== 'style' || blocked) return;
+    // A sheet that may not apply (print only, or not CSS) cannot be told from one that does.
+    const media = attr(node, 'media'), type = attr(node, 'type');
+    if ((hasAttr(node, 'media') && !/^\s*(?:all|screen)?\s*$/i.test(media === null ? '?' : media)) ||
+        (hasAttr(node, 'type') && !/^\s*(?:text\/css)?\s*$/i.test(type === null ? '?' : type))) {
+      blocked = 'a style element has a media or type attribute, so its rules may not apply'; return;
+    }
     let css = textOf(text, node).replace(/\/\*[\s\S]*?\*\//g, '');
     css = css.replace(/@font-face\s*\{[^{}]*\}/gi, '').replace(/@(?:import|charset|namespace)\b[^;{}]*;/gi, '');
     if (css.indexOf('@') >= 0) { blocked = 'a style sheet uses an at-rule (such as @media or @keyframes)'; return; }
@@ -186,13 +196,14 @@ function readSheets(text, tree) {
       if (MOVING.test('{' + m[2])) { blocked = 'a style sheet sets a property that moves or resizes elements'; return; }
       for (const s of selectors) {
         if (STRUCTURAL.test(s)) { blocked = 'a style sheet selects elements by their position among siblings'; return; }
-        for (const t of s.match(/(?:^|[\s>])([a-zA-Z][\w-]*)/g) || []) typeNames.add(t.replace(/^[\s>]/, ''));
+        if (s.indexOf('[') >= 0) attrSelectors = true;
+        for (const t of s.match(/(?:^|[\s>|])([a-zA-Z][\w-]*)/g) || []) typeNames.add(t.replace(/^[\s>|]/, ''));
       }
       rules.push({ selectors, decls: parseDecls(m[2]), order: order++ });
     }
     if (css.replace(re, '').trim()) blocked = 'a style sheet could not be read';
   });
-  return blocked ? { blocked } : { rules, typeNames };
+  return blocked ? { blocked } : { rules, typeNames, attrSelectors };
 }
 
 const SIMPLE = /^(\*|[a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)$/;
@@ -225,9 +236,8 @@ const UNKNOWN = Symbol('unknown');
  */
 function resolve(node, prop, sheets, inherited) {
   for (let el = node; el && el.attrs; el = el.parent) {
-    const key = prop;
     if (!el.resolved) el.resolved = new Map();
-    let value = el.resolved.get(key);
+    let value = el.resolved.get(prop);
     if (value === undefined) {
       value = null;
       const style = styleOf(el);
@@ -251,7 +261,7 @@ function resolve(node, prop, sheets, inherited) {
           else if (hasAttr(el, prop)) { value = attr(el, prop); if (value === null) value = UNKNOWN; else value = value.trim(); }
         }
       }
-      el.resolved.set(key, value);
+      el.resolved.set(prop, value);
     }
     if (value === UNKNOWN) return UNKNOWN;
     if (value !== null && value !== 'inherit') return value;
@@ -270,6 +280,25 @@ function length(value, fallback) {
   if (value === null || value === undefined) return fallback;
   const m = LENGTH.exec(value);
   return m ? parseFloat(m[1]) : NaN;
+}
+
+const NUM_ONLY = new RegExp('^' + NUM + '$');
+
+/**
+ * A list of numbers separated by white space or single commas, or null.
+ * Strict on purpose: a browser ignores an attribute it cannot parse (or draws
+ * only the part before the error), so reading more into one than a browser
+ * does would put the shape somewhere it is not.
+ */
+function numberList(value) {
+  const s = value.trim();
+  if (!s) return [];
+  const out = [];
+  for (const part of s.split(/\s*,\s*|\s+/)) {
+    if (!NUM_ONLY.test(part)) return null;
+    out.push(parseFloat(part));
+  }
+  return out;
 }
 
 const IDENTITY = [1, 0, 0, 1, 0, 0];
@@ -292,10 +321,10 @@ function parseTransform(value) {
   let hit;
   re.lastIndex = 0;
   while ((hit = re.exec(value))) {
+    if (pos === 0 && hit[0].trim()[0] === ',') return null;
     pos = re.lastIndex;
-    const args = hit[2].trim() ? hit[2].trim().split(/[\s,]+/).map(Number) : [];
-    if (args.some((v) => !isFinite(v))) return null;
-    const a = args;
+    const a = numberList(hit[2]);
+    if (!a || a.some((v) => !isFinite(v))) return null;
     let t;
     switch (hit[1]) {
       case 'matrix': if (a.length !== 6) return null; t = a; break;
@@ -358,10 +387,16 @@ function arcSegs(from, rx, ry, rotation, large, sweep, to, out) {
 }
 
 const PATH_ARGS = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
-const NUM_Y = new RegExp('[\\s,]*(' + NUM + ')', 'y');
-const FLAG_Y = /[\s,]*([01])/y;
+// The first argument after a command letter takes no comma; later ones take at most one.
+const NUM_FIRST = new RegExp('\\s*(' + NUM + ')', 'y');
+const NUM_NEXT = new RegExp('\\s*,?\\s*(' + NUM + ')', 'y');
+const FLAG_NEXT = /\s*,?\s*([01])/y;
 
-/** Path data as subpaths, or null if it does not parse completely. */
+/**
+ * Path data as subpaths, or null if it does not parse completely. A browser
+ * draws a path up to its first error; this reads nothing a browser would not,
+ * so a path it accepts is one that is drawn in full.
+ */
 function parsePath(d) {
   const subs = [];
   let sub = null;
@@ -369,18 +404,19 @@ function parsePath(d) {
   let lastC = null, lastQ = null; // reflection points
   let i = 0;
   const n = d.length;
-  const number = () => { NUM_Y.lastIndex = i; const m = NUM_Y.exec(d); if (!m) return NaN; i = NUM_Y.lastIndex; return parseFloat(m[1]); };
-  const flag = () => { FLAG_Y.lastIndex = i; const m = FLAG_Y.exec(d); if (!m) return NaN; i = FLAG_Y.lastIndex; return +m[1]; };
+  const take = (re) => { re.lastIndex = i; const m = re.exec(d); if (!m) return NaN; i = re.lastIndex; return parseFloat(m[1]); };
   const open = () => { if (!sub) { sub = { start: cur, segs: [] }; subs.push(sub); } };
   let cmd = null;
   for (;;) {
-    while (i < n && (WS.test(d[i]) || d[i] === ',')) i++;
+    while (i < n && WS.test(d[i])) i++;
     if (i >= n) break;
     const ch = d[i];
+    let first = true;
     if (/[a-zA-Z]/.test(ch)) {
       if (PATH_ARGS[ch.toLowerCase()] === undefined) return null;
       cmd = ch; i++;
     } else if (!cmd || cmd === 'z' || cmd === 'Z') return null;
+    else first = false; // the command repeats: more arguments, after an optional comma
     if (subs.length === 0 && cmd !== 'M' && cmd !== 'm') return null;
     const lower = cmd.toLowerCase();
     const rel = cmd === lower;
@@ -388,7 +424,7 @@ function parsePath(d) {
     if (lower === 'z') { if (sub) { cur = sub.start; } sub = null; lastC = lastQ = null; continue; }
     const a = [];
     for (let k = 0; k < PATH_ARGS[lower]; k++) {
-      const v = lower === 'a' && (k === 3 || k === 4) ? flag() : number();
+      const v = take(lower === 'a' && (k === 3 || k === 4) ? FLAG_NEXT : first && k === 0 ? NUM_FIRST : NUM_NEXT);
       if (!isFinite(v)) return null;
       a.push(v);
     }
@@ -505,8 +541,8 @@ function shapeSubs(node) {
     case 'polygon': {
       const raw = attr(node, 'points');
       if (raw === null) return null;
-      const nums = raw.trim() ? raw.trim().split(/[\s,]+/).map(Number) : [];
-      if (nums.length < 2 || nums.length % 2 || nums.some((v) => !isFinite(v))) return null;
+      const nums = numberList(raw);
+      if (!nums || nums.length < 2 || nums.length % 2 || nums.some((v) => !isFinite(v))) return null;
       const segs = [];
       for (let k = 2; k < nums.length; k += 2) segs.push({ p: [nums[k], nums[k + 1]] });
       return [{ start: [nums[0], nums[1]], segs }];
@@ -664,7 +700,9 @@ function trimSub(sub, f) {
   return out;
 }
 
-const fmt = (v) => String(+v.toPrecision(6));
+// Twelve significant digits: enough that a coordinate far from the origin
+// (a map, a drawing with an offset viewBox) is written back as it was read.
+const fmt = (v) => String(+v.toPrecision(12));
 const pair = (p) => fmt(p[0]) + ',' + fmt(p[1]);
 
 function pathData(subs) {
@@ -704,21 +742,45 @@ export function analyze(inner, rootAttrs, rootPrefix) {
   // The root element takes part in inheritance (fill and stroke are often set there).
   tree.name = 'svg';
   tree.attrs = rootAttrs.map((a) => ({ name: a.name, raw: a.value }));
+  // In a piece the content sits inside the clip groups the split adds, so a
+  // rule such as `g { stroke: red }` reaches every element through them.
+  const wrapper = { name: 'g', attrs: [], children: tree.children, parent: tree };
+  for (const c of tree.children) c.parent = wrapper;
 
-  const all = rootAttrs.map((a) => a.name + '="' + a.value + '"').join(' ') + inner;
+  const rootText = rootAttrs.map((a) => a.name + '="' + a.value + '"').join(' ');
+  const all = rootText + inner;
   if (/<(?:[\w-]+:)?script[\s>/]/.test(inner)) return { reason: 'the document contains a script' };
-  if (/vector-effect/.test(all)) return { reason: 'the document uses vector-effect' };
+  // Event handlers are scripts too, and animations can aim at an element from anywhere.
+  let handler = null;
+  const animated = new Set();
+  const look = (node) => {
+    for (const a of node.attrs) if (/^on/i.test(a.name)) handler = a.name;
+    if (!ANIMATION.has(node.name)) return;
+    for (const name of ['href', 'xlink:href']) {
+      const target = attr(node, name);
+      if (target && target[0] === '#') animated.add(target.slice(1));
+    }
+  };
+  look(tree);
+  walk(tree, look);
+  if (handler) return { reason: 'the document has an event handler (' + handler + '), which is a script' };
+  const rootId = attr(tree, 'id');
+  const aimsElsewhere = (c) => hasAttr(c, 'href') || hasAttr(c, 'xlink:href');
+  if (tree.children.some((c) => ANIMATION.has(c.name) && !aimsElsewhere(c)) || (rootId && animated.has(rootId))) {
+    return { reason: 'the root element is animated' };
+  }
+  if (/vector-effect/i.test(all)) return { reason: 'the document uses vector-effect' };
   const sheets = readSheets(inner, tree);
   if (sheets.blocked) return { reason: sheets.blocked };
 
   // The widest a stroke can reach from the outline, in the element's own units.
   let widest = 1, miter = 4;
-  const strokeRe = /stroke-(width|miterlimit)\s*[:=]\s*["']?\s*([^;"'}\s]+)/g;
+  const strokeRe = /stroke-(width|miterlimit)\s*[:=]\s*["']?\s*([^;"'}\s]+)/gi;
   let m;
   while ((m = strokeRe.exec(all))) {
     const v = length(m[2], NaN);
     if (!isFinite(v)) return { reason: 'a stroke width is not a plain number' };
-    if (m[1] === 'width') widest = Math.max(widest, v); else miter = Math.max(miter, v);
+    if (m[1].toLowerCase() === 'width') widest = Math.max(widest, v); else miter = Math.max(miter, v);
   }
   const reach = (widest / 2) * Math.max(miter, Math.SQRT2);
 
@@ -793,7 +855,7 @@ export function analyze(inner, rootAttrs, rootPrefix) {
     }
     s.extent = [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
   }
-  return { inner, tree, sheets, shapes, byId, rootPrefix };
+  return { inner, tree, sheets, shapes, byId, rootPrefix, rootText, animated };
 }
 
 /** Can this shape be trimmed? Returns null, or { gradient } describing a fill to re-anchor. */
@@ -801,7 +863,10 @@ function trimmable(doc, s) {
   if (s.image || !s.unstroked || s.bboxClip) return null;
   const node = s.node;
   if (node.name === 'line') return null;
-  if (node.name !== 'path' && doc.sheets.typeNames.has(node.name)) return null; // a style sheet styles it by tag name
+  // Becoming a <path> must not change which style rules match: none may select the
+  // old tag name, the new one, or any attribute (the geometry attributes go).
+  if (doc.sheets.attrSelectors) return null;
+  if (node.name !== 'path' && (doc.sheets.typeNames.has(node.name) || doc.sheets.typeNames.has('path'))) return null;
   const det = s.ctm[0] * s.ctm[3] - s.ctm[1] * s.ctm[2];
   if (!isFinite(det) || Math.abs(det) < 1e-12) return null;
   // Turning a shape into a path must not make markers appear.
@@ -811,8 +876,20 @@ function trimmable(doc, s) {
   }
   const fill = resolve(node, 'fill', doc.sheets, true);
   if (fill === UNKNOWN) return null;
-  if (fill === null || fill.indexOf('url(') < 0) return {};
-  const ref = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)(.*)$/.exec(fill);
+  if (fill === null) return {};
+  if (/var\(/i.test(fill)) return null; // could stand for a gradient
+  if (!/url\(/i.test(fill)) {
+    // A colour. But a value the browser rejects (or `unset`) falls back to the
+    // inherited fill, so unless this is plainly a colour, no ancestor may
+    // bring a paint server that would be sized by the shape's box.
+    if (/^(?:none|#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([^()]*\))$/i.test(fill)) return {};
+    for (let el = node.parent; el && el.attrs; el = el.parent) {
+      const above = resolve(el, 'fill', doc.sheets, false);
+      if (above === UNKNOWN || (above !== null && /url\(|var\(/i.test(above))) return null;
+    }
+    return {};
+  }
+  const ref = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)(.*)$/i.exec(fill);
   if (!ref) return null;
   const paint = doc.byId.get(ref[1]);
   if (!paint) return null;
@@ -825,8 +902,9 @@ function trimmable(doc, s) {
   // Follow the href chain for each attribute the gradient does not set itself.
   const chain = [];
   for (let g = paint, guard = 0; g; guard++) {
-    if (guard > 20 || g.children.some((c) => ANIMATION.has(c.name))) return null;
+    if (guard > 20 || g.children.some((c) => ANIMATION.has(c.name)) || doc.animated.has(attr(g, 'id'))) return null;
     if (g.name !== 'linearGradient' && g.name !== 'radialGradient') return null;
+    if (hasAttr(g, 'style') && (attr(g, 'style') === null || MOVING.test(';' + attr(g, 'style')))) return null;
     chain.push(g);
     const href = hasAttr(g, 'href') ? attr(g, 'href') : hasAttr(g, 'xlink:href') ? attr(g, 'xlink:href') : null;
     if (href === null) break;
@@ -836,6 +914,8 @@ function trimmable(doc, s) {
   }
   const get = (name) => { for (const g of chain) if (hasAttr(g, name)) return attr(g, name); return null; };
   if (get('gradientUnits') === 'userSpaceOnUse') return {};
+  // Browsers need not agree on whether a move-to with nothing after it counts towards the box.
+  if (s.subs.some((sub) => !sub.segs.length)) return null;
   const fraction = (name, fallback) => {
     const v = get(name);
     if (v === null) return fallback;
@@ -883,9 +963,10 @@ function rectHitsPolygon(r, poly) {
 /**
  * Reduce the content for one piece.
  *
- * region: { planes: [{ x, y, nx, ny }], polys: [polygon], overlap, margin }
+ * region: { planes: [{ x, y, nx, ny }], polys: [polygon], slack, overlap, margin }
  *   planes  one per straight cut: the piece is where (p - (x, y)) . n >= 0
  *   polys   one per curved cut: the side of that cut this piece is on
+ *   slack   how far a polygon's edge can lie from the curve it stands for
  * options: { cut, newId(base) }
  *
  * Returns { inner, defs, removed, trimmed, needsXlink }.
@@ -907,12 +988,15 @@ export function reducePiece(doc, region, options) {
       }
       if (!any) return true;
     }
-    for (const poly of region.polys) if (!rectHitsPolygon(r, poly)) return true;
+    if (!region.polys.length) return false;
+    const slack = region.slack || 0;
+    const wide = [r[0] - slack, r[1] - slack, r[2] + slack, r[3] + slack];
+    for (const poly of region.polys) if (!rectHitsPolygon(wide, poly)) return true;
     return false;
   };
 
   const remove = (node) => {
-    let s = node.start;
+    const s = node.start;
     const e = node.end;
     // Take the element's own line with it when it has one to itself.
     let b = s;
@@ -970,15 +1054,19 @@ export function reducePiece(doc, region, options) {
     }
 
     // Rewrite the open tag: a path with the new outline; every other attribute stays as written.
-    const drop = new Set(GEOMETRY_ATTRS[node.name].concat(['pathLength']));
+    const drop = new Set(GEOMETRY_ATTRS[node.name].concat(['pathLength', 'd'])); // a stray d must not be written twice
     const prefix = node.rawName.slice(0, node.rawName.length - node.name.length);
     let tag = '<' + prefix + 'path';
     let styled = false;
     for (const a of node.attrs) {
       if (drop.has(a.name)) continue;
       if (a.name === 'style' && fillStyle) {
-        const rest = a.raw.split(';').filter((part) => part.trim() && part.slice(0, part.indexOf(':')).trim().toLowerCase() !== 'fill');
-        tag += ' style="' + rest.concat([escapeAttr(fillStyle)]).join(';').replace(/"/g, '&quot;') + '"';
+        // Split the decoded value: an entity such as &quot; holds a semicolon of its own.
+        const rest = attr(node, 'style').replace(/[;\s]+$/, '').split(';').filter((part) => {
+          const k = part.indexOf(':');
+          return k < 0 || part.slice(0, k).trim().toLowerCase() !== 'fill';
+        });
+        tag += ' style="' + escapeAttr(rest.concat([fillStyle]).join(';')) + '"';
         styled = true;
       } else tag += ' ' + inner.slice(a.start, a.end);
     }
@@ -999,21 +1087,27 @@ export function reducePiece(doc, region, options) {
 
   // Definitions nothing refers to any more.
   if (removed) {
-    const pass = dropUnused(out, defs, doc.rootPrefix);
+    const pass = dropUnused(out, defs + ' ' + doc.rootText, doc.rootPrefix);
     out = pass.text;
     removed += pass.removed;
   }
   return { inner: out, defs, removed, trimmed, needsXlink: defs !== '' };
 }
 
+/**
+ * Remove the definitions in `text` that nothing refers to. `extra` is the
+ * rest of the piece that can hold a reference: the gradients `cut` added and
+ * the root element's attributes.
+ */
 function dropUnused(text, extra, rootPrefix) {
   let tree;
   try { tree = scan(text, rootPrefix); } catch (e) { return { text, removed: 0 }; }
   const candidates = [];
   walk(tree, (node) => {
     if (DEFINITIONS.has(node.name) && node.parent && node.parent.name === 'defs') {
+      // Only ids that are written the same way wherever they are referred to (no entities, no escapes).
       const id = attr(node, 'id');
-      if (id) candidates.push({ node, id, gone: false });
+      if (id && /^[\w.:-]+$/.test(id)) candidates.push({ node, id, gone: false });
     }
   });
   if (!candidates.length) return { text, removed: 0 };

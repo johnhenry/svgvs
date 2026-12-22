@@ -314,3 +314,148 @@ test('the CLI takes --prune and --cut', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- Regressions found in review of #8 --------------------------------
+
+const GRADIENT = '<defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs>';
+
+test('a rule that styles the added clip group reaches the content', () => {
+  // In a piece the content is inside a <g>, so `g { stroke }` gives the rectangle a stroke that reaches x = 95.
+  const el = '<style>g{stroke:red;stroke-width:20}</style><rect x="105" width="50" height="50"/>';
+  const r = splitSvg(doc(el), VERTICAL, { cut: true });
+  assert.deepEqual([r.pieces[0].removed, r.pieces[0].trimmed], [0, 0]);
+  assert.equal(content(r.a), el);
+  // And a shape across the cut now has a stroke, so it is not trimmed.
+  const across = splitSvg(doc('<style>g{stroke:red}</style><rect x="40" y="10" width="120" height="80"/>'), VERTICAL, { cut: true });
+  assert.equal(across.pieces[0].trimmed, 0);
+});
+
+test('a definition the root element refers to is kept', () => {
+  const svg = doc(GRADIENT + '<rect width="50" height="50"/><rect x="150" width="20" height="20" fill="green"/>', ' fill="url(#g)"');
+  const r = splitSvg(svg, VERTICAL, { prune: true });
+  assert.equal(r.pieces[0].removed, 1);
+  assert.equal(content(r.a), GRADIENT + '<rect width="50" height="50"/>');
+});
+
+test('a definition whose id needs escaping is kept rather than guessed at', () => {
+  const defs = '<defs><linearGradient id="a&amp;b"><stop offset="0" stop-color="red"/></linearGradient></defs>';
+  const r = splitSvg(doc(defs + '<rect width="50" height="50" fill="url(#a&amp;b)"/><rect x="150" width="20" height="20"/>'), VERTICAL, { prune: true });
+  assert.equal(content(r.a), defs + '<rect width="50" height="50" fill="url(#a&amp;b)"/>');
+});
+
+test('prune reads numbers no more generously than a browser does', () => {
+  const kept = [
+    // A browser ignores a transform it cannot parse; these must not be read as scale(2, 0) or translate(64).
+    '<rect x="60" width="20" height="50" transform="scale(2,)"/>',
+    '<rect x="40" width="20" height="50" transform="translate(0x40)"/>',
+    '<rect x="40" width="20" height="50" transform=",translate(70)"/>',
+    // Property names are not case sensitive, and old prefixes still work.
+    '<style>rect{STROKE:red;Stroke-Width:40}</style><rect x="110" width="50" height="50"/>',
+    '<rect x="110" width="50" height="50" style="-webkit-transform:translate(-50px,0)"/>',
+  ];
+  for (const el of kept) {
+    const r = splitSvg(doc(el), VERTICAL, { prune: true });
+    assert.equal(r.pieces[0].removed, 0, el);
+    assert.equal(content(r.a), el, el);
+  }
+});
+
+test('prune allows for the curve of a curved cut, not only its flattened outline', () => {
+  // The cut is flattened to chords to test against; this square sits between a chord and the curve itself.
+  const cut = { points: [[500, 0], [100, 500], [500, 1000]] };
+  const svg = `<svg ${NS} viewBox="0 0 1000 1000"><rect x="100.55" y="510.49" width="0.17" height="0.17"/></svg>`;
+  const r = splitSvg(svg, cut, { prune: true });
+  assert.deepEqual(r.pieces.map((p) => p.removed), [0, 0]);
+  // Shapes clear of the curve are still removed.
+  const far = splitSvg(`<svg ${NS} viewBox="0 0 1000 1000"><rect x="10" y="500" width="50" height="50"/></svg>`, cut, { prune: true });
+  assert.deepEqual(far.pieces.map((p) => p.removed).sort(), [0, 1]);
+});
+
+test('more documents that are left alone, with the reason', () => {
+  const cases = [
+    ['<rect x="150" width="20" height="20"/>', ' onload="move()"', /event handler \(onload\)/],
+    ['<rect x="150" width="20" height="20" onclick="move()"/>', '', /event handler \(onclick\)/],
+    // Inherited by everything: the stroke becomes 60 wide.
+    ['<set attributeName="stroke-width" to="60"/><rect x="110" width="50" height="50"/>', ' stroke="black"', /root element is animated/],
+    ['<defs><set href="#top" attributeName="stroke-width" to="60"/></defs><rect x="110" width="50" height="50"/>', ' id="top" stroke="black"', /root element is animated/],
+    // Read as applying, this would hide the stroke the screen shows.
+    ['<style media="print">rect{stroke:none}</style><rect x="105" width="50" height="50"/>', ' stroke="red" stroke-width="20"', /media or type/],
+    ['<style type="text/less">rect{stroke:none}</style><rect x="105" width="50" height="50"/>', ' stroke="red" stroke-width="20"', /media or type/],
+  ];
+  for (const [inner, attrs, why] of cases) {
+    const svg = doc(inner, attrs);
+    const r = splitSvg(svg, VERTICAL, { cut: true });
+    assert.equal(r.reduced.applied, false, inner);
+    assert.match(r.reduced.reason, why);
+    assert.equal(r.a, splitSvg(svg, VERTICAL).a, inner);
+  }
+  // An ordinary style element still reduces.
+  const plain = splitSvg(doc('<style type="text/css" media="all">.x{fill:red}</style><rect x="150" width="20" height="20"/>'), VERTICAL, { prune: true });
+  assert.deepEqual([plain.reduced.applied, plain.pieces[0].removed], [true, 1]);
+  // An animation aimed elsewhere by href is not an animation of the root.
+  const elsewhere = splitSvg(doc('<rect id="r" width="9" height="9"/><set href="#r" attributeName="x" to="5"/><rect x="150" width="20" height="20"/>'), VERTICAL, { prune: true });
+  assert.deepEqual([elsewhere.reduced.applied, elsewhere.pieces[0].removed], [true, 1]);
+});
+
+test('an impossible character reference does not throw', () => {
+  const el = '<rect x="40" y="10" width="120" height="80" fill="&#x110000;"/>';
+  const r = splitSvg(doc(el), VERTICAL, { cut: true });
+  assert.equal(content(r.a), el);
+});
+
+test('cut leaves a shape whole in more cases where a path would not look the same', () => {
+  const rect = '<rect x="40" y="10" width="120" height="80"/>';
+  const whole = [
+    // Rules the new <path> would start or stop matching.
+    '<style>path { fill: red }</style>' + rect,
+    '<style>[width] { opacity: .3 }</style>' + rect,
+    '<style>@namespace s url(http://www.w3.org/2000/svg); s|rect { opacity: .2 }</style>' + rect,
+    // Fills that may turn out to be a gradient sized by the box.
+    GRADIENT + '<g fill="url(#g)"><rect x="40" y="10" width="120" height="80" fill="bogus"/></g>',
+    GRADIENT + '<g fill="url(#g)"><rect x="40" y="10" width="120" height="80" style="fill:unset"/></g>',
+    GRADIENT + '<rect x="40" y="10" width="120" height="80" style="--p:url(#g);fill:var(--p)"/>',
+    // A gradient the copy would not follow, and a box browsers may measure differently.
+    GRADIENT + '<defs><animate href="#g" attributeName="x2" values="0;1" dur="1s"/></defs><rect x="40" y="10" width="120" height="80" fill="url(#g)"/>',
+    '<linearGradient id="t" style="transform:rotate(45deg)"><stop offset="0" stop-color="red"/></linearGradient><rect x="40" y="10" width="120" height="80" fill="url(#t)"/>',
+    GRADIENT + '<path d="M0 0 M40 10 h120 v80 h-120z" fill="url(#g)"/>',
+    // Path data and points a browser stops reading part way through.
+    '<path d="M40 10 L160,,10 L160 90 40 90z"/>',
+    '<path d="M40 10 L160 10 L160 90 40 90,z"/>',
+    '<path d="M,40 10 L160 10 L160 90 40 90z"/>',
+    '<polygon points="40,10 160,10 160,90 40,0x5a"/>',
+  ];
+  for (const inner of whole) {
+    const r = splitSvg(doc(inner), VERTICAL, { cut: true });
+    assert.equal(r.reduced.applied, true, inner);
+    assert.equal(r.pieces[0].trimmed, 0, inner);
+    assert.equal(content(r.a), inner, inner);
+  }
+  // What is still trimmed: a plain colour under a gradient group, and compact but valid path data.
+  const stillTrimmed = [
+    GRADIENT + '<g fill="url(#g)"><rect x="40" y="10" width="120" height="80" fill="#f00"/></g>',
+    GRADIENT + '<rect x="40" y="10" width="120" height="80" fill="URL(#g)"/>',
+    '<path d="M40 10L160 10 160,90,40 90z"/>',
+    '<path d="M40,50a60 40 0 01120 0a60,40,0,0,1,-120,0"/>',
+    '<path d="M40 10h1.5.5 118v80H40"/>',
+  ];
+  for (const inner of stillTrimmed) {
+    assert.equal(splitSvg(doc(inner), VERTICAL, { cut: true }).pieces[0].trimmed, 1, inner);
+  }
+  assert.match(splitSvg(doc(stillTrimmed[1]), VERTICAL, { cut: true }).a, /style="fill:url\(#split-clip-fill\)"/);
+});
+
+test('cut writes well-formed attributes', () => {
+  // A stray d on a shape that is not a path must not end up next to the new one.
+  const stray = splitSvg(doc('<rect d="M0 0" x="40" y="10" width="120" height="80"/>'), VERTICAL, { cut: true, cutMargin: 0 });
+  assert.equal(content(stray.a), '<path d="M40,10L100,10L100,90L40,90L40,10Z"/>');
+  // &quot; holds a semicolon; the declarations around it must survive the new fill.
+  const quoted = splitSvg(doc(GRADIENT + '<rect x="40" y="10" width="120" height="80" style="font-family:&quot;A;B&quot;;fill:url(#g);opacity:.5;"/>'), VERTICAL, { cut: true });
+  assert.match(content(quoted.a), /<path style="font-family:&quot;A;B&quot;;opacity:\.5;fill:url\(#split-clip-fill\)" d=/);
+});
+
+test('cut keeps the precision of coordinates far from the origin', () => {
+  const svg = `<svg ${NS} viewBox="1000000 0 200 100">${GRADIENT}<rect x="1000040.5" y="10.25" width="120" height="80" fill="url(#g)"/></svg>`;
+  const r = splitSvg(svg, { x1: 1000100, y1: 0, x2: 1000100, y2: 100 }, { cut: true, cutMargin: 0 });
+  assert.equal(dOf(r.a), 'M1000040.5,10.25L1000100,10.25L1000100,90.25L1000040.5,90.25L1000040.5,10.25Z');
+  assert.match(r.a, /gradientTransform="matrix\(120 0 0 80 1000040\.5 10\.25\)"/);
+});

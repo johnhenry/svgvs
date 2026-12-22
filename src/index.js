@@ -272,6 +272,22 @@ function bezierAt(s, t) {
   ];
 }
 
+/**
+ * How far the flattened cut (CURVE_STEPS chords to a segment) can lie from
+ * the curve itself, which is what the clip path follows. A chord over a
+ * parameter step h strays at most h^2 / 8 times the largest second derivative.
+ */
+function flatteningError(cut) {
+  let worst = 0;
+  for (const s of segmentsOf(cut)) {
+    if (s.length !== 4) continue;
+    for (let k = 0; k < 2; k++) {
+      worst = Math.max(worst, Math.hypot(s[k][0] - 2 * s[k + 1][0] + s[k + 2][0], s[k][1] - 2 * s[k + 1][1] + s[k + 2][1]));
+    }
+  }
+  return (0.75 * worst) / (CURVE_STEPS * CURVE_STEPS);
+}
+
 function pointInPolygon(poly, x, y) { // even-odd
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -615,10 +631,14 @@ export function splitSvg(svgText, cuts, options) {
     let extra = '';
     const counts = wantReduce ? { removed: 0, trimmed: 0 } : null;
     if (doc) {
-      const region = { planes: [], polys: [], overlap, margin };
+      const region = { planes: [], polys: [], slack: 0, overlap, margin };
       geoms.forEach((g, i) => {
         const side = piece.key[i];
-        if (!g.straight) { region.polys.push(g.poly[side]); return; }
+        if (!g.straight) {
+          region.polys.push(g.poly[side]);
+          region.slack = Math.max(region.slack, flatteningError(list[i]));
+          return;
+        }
         const P = list[i].points;
         const len = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]);
         const s = side === 'a' ? 1 : -1;
