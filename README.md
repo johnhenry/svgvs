@@ -141,7 +141,7 @@ its curves kept as curves and its other attributes as written:
 ```js
 splitSvg(svgText, { x1: 100, y1: 0, x2: 100, y2: 100 }, { cut: true }).a;
 // <rect x="40" y="10" width="120" height="80" fill="url(#sky)"/> has become
-// <path fill="url(#sky)" style="fill:url(#split-clip-fill)" d="M40,10L101.1,10L101.1,90L40,90L40,10Z"/>
+// <path fill="url(#sky)" style="fill:url(#split-clip-fill)" d="M40,10L101.118033989,10L101.118033989,90L40,90L40,10Z"/>
 ```
 
 A gradient that was sized by the shape's box would squeeze into the smaller
@@ -158,8 +158,8 @@ twice and can look slightly lighter.
 Both options are careful rather than thorough. An element is removed or
 trimmed only when its position and paint can be worked out from the text;
 anything else stays whole, hidden by the clip as before. And a document that
-could move things in ways the text does not show (it has a `<script>`, or
-CSS that moves or resizes elements) is not reduced at all: `reduced` is then
+could move things in ways the text does not show (it has a `<script>` or an
+event handler, or CSS that moves or resizes elements) is not reduced at all: `reduced` is then
 `{ applied: false, reason: '...' }` and the pieces are the clipped ones. What
 this leaves in the files is listed under
 [Honest limitations](#honest-limitations).
@@ -296,8 +296,11 @@ cut has more than two points.
   `<use>`, nested `<svg>`, `<foreignObject>` and anything inside them are
   never removed, and neither is an element with a filter, a mask, an
   animation, an id that something refers to, a size given in `%` or `em`, or a
-  transform that could not be read. Groups are kept even when everything in
-  them has gone. A piece can therefore still contain hidden text and hidden
+  transform, path or list of points that is not written strictly to the
+  grammar (a browser ignores or cuts short what it cannot parse, so svgvs does
+  not guess where such a shape is). Groups are kept even when everything in
+  them has gone. A definition is deleted only if its id is plain letters,
+  digits, `.`, `:`, `-` and `_`. A piece can therefore still contain hidden text and hidden
   shapes: do not rely on these options to keep one part of a drawing secret
   from the reader of another.
 - **`cut` trims only filled shapes without a stroke, and only at straight
@@ -306,22 +309,29 @@ cut has more than two points.
   to avoid. A shape that crosses a curved cut is kept whole
   ([#6](https://github.com/johnhenry/svgvs/issues/6)). Shapes filled with a
   pattern sized by their box, clipped by a clip path sized by their box, or
-  carrying markers are kept whole too, and so are images.
+  carrying markers are kept whole too, and so are images. So is a shape whose
+  fill cannot be read for certain (`var(...)`, or a value that is not plainly
+  a colour inside a group filled with a gradient), one whose gradient is
+  animated or styled with a transform, and a path that starts with a move
+  that draws nothing when its gradient is sized by its box.
 - **A trimmed shape is no longer the element it was.** A `<circle>` becomes a
   `<path>`, with arcs written as Bézier curves (accurate to a few millionths
-  of the radius) and numbers to six significant digits. A style rule that
-  matched it by tag name would stop matching, so `cut` leaves a shape whole
-  when the document's CSS selects that tag; scripts or tools that look for
-  `<circle>` will not find it. Along curved edges the result can differ from
+  of the radius) and numbers to twelve significant digits. A style rule that
+  matched it by tag name would stop matching, and one written for `path` or
+  for an attribute would start or stop, so `cut` leaves a shape whole when the
+  document's CSS selects that tag, selects `path`, or uses an attribute
+  selector; scripts or tools that look for `<circle>` will not find it. Along curved edges the result can differ from
   the clipped piece by a fraction of a pixel of antialiasing.
 - **`cut` makes less geometry, not always a smaller file.** A path that
   follows half a circle takes more text than `<circle>` did. The saving in
   bytes comes from `prune`; `cut` is for output that should not contain the
   far side of a shape.
 - **Some documents are not reduced at all.** If the document has a `<script>`,
-  `vector-effect`, a stroke width that is not a plain number, or CSS with
-  `@media` and similar blocks, `!important`, properties that move or resize
-  elements, or selectors that depend on position among siblings, then
+  an event handler attribute such as `onload`, an animation of the root
+  element, `vector-effect`, a stroke width that is not a plain number, a
+  `<style>` with a `media` or `type` that may keep it from applying, or CSS
+  with `@media` and similar blocks, `!important`, properties that move or
+  resize elements, or selectors that depend on position among siblings, then
   `reduced.applied` is `false`, `reduced.reason` says which, and the pieces
   are the clipped ones. External style sheets and fonts are not read; a rule
   in one that adds a stroke or moves an element is not seen.

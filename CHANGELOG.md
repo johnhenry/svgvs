@@ -22,6 +22,17 @@ original text plus the clip wrapper.
   all, and `result.reduced` says why. Shapes that cross a curved cut are not
   trimmed yet ([#6](https://github.com/johnhenry/svgvs/issues/6)), and groups
   left empty are kept ([#7](https://github.com/johnhenry/svgvs/issues/7)).
+- **What they will not guess at.** A document with an event handler
+  attribute, an animated root element, or a `<style>` limited by `media` or
+  `type` is not reduced. Transforms, path data and point lists are read
+  strictly, since a browser ignores or cuts short what it cannot parse. Style
+  rules that reach the content through the clip group the split adds
+  (`g { stroke: ... }`) are taken into account, definitions the root element
+  refers to are kept, and against a curved cut `prune` allows for the
+  distance between the curve and the outline it is tested with. `cut` writes
+  numbers to twelve significant digits, so drawings far from the origin keep
+  their place, and leaves a shape whole when a rule for `path` or an attribute
+  selector would treat the new path differently.
 - **New in the result:** `removed` and `trimmed` on each piece, and `reduced`
   (`{ applied, reason }`) on the result, present only when `prune` or `cut`
   was asked for.

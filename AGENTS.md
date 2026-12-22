@@ -11,7 +11,7 @@ what lets the same file run in Node and in the browser app.
 
 ## The verification loop (before every push)
 
-1. `npm test` — 35 tests in two files, none of which can skip. Two of them run
+1. `npm test` — 45 tests in two files, none of which can skip. Two of them run
    the CLI in a temporary directory.
 2. `npm run examples` — each example asserts what it demonstrates.
 3. `npm pack --dry-run` — read the file list: only `src/`, `bin/`, `README.md`,
@@ -45,6 +45,13 @@ locally.
   without the option to a canvas and compare. `prune` must match exactly;
   `cut` may differ only by antialiasing on curved edges (a `<circle>` and the
   same circle as a path do not rasterize identically).
+- **`reduce.js` reads no more into an attribute than a browser does.** A
+  browser ignores a transform it cannot parse and draws a path only up to its
+  first error, so `numberList()` and `parsePath()` are strict on purpose
+  (one comma between numbers, none after a command letter, no `0x10`). Being
+  lenient there puts a shape where it is not. Likewise the content of a piece
+  sits inside the added `<g>`, so `analyze()` resolves styles through a
+  stand-in `g`: a rule such as `g { stroke: red }` reaches everything.
 - **A trimmed shape keeps its winding.** `trimSub()` clips each subpath on its
   own and joins the pieces along the cut line; that preserves the winding
   number at every point inside the half-plane, which is what keeps both
