@@ -31,6 +31,18 @@ export interface SplitOptions {
   resolution?: number;
   /** Id prefix for the clip paths (made unique if taken). Default `"split-clip"`. */
   idBase?: string;
+  /**
+   * Delete the elements that lie wholly outside each piece, and the definitions nothing uses any more.
+   * Only elements whose position can be worked out from the text are removed. Default `false`.
+   */
+  prune?: boolean;
+  /**
+   * `prune`, and also trim filled shapes without a stroke at the straight cuts, rewriting them as paths.
+   * Shapes that cross a curved cut are kept whole. Default `false`.
+   */
+  cut?: boolean;
+  /** How far past a cut a trimmed shape still reaches, in user units. Default: 0.5% of the canvas diagonal. */
+  cutMargin?: number;
 }
 
 export interface Bounds {
@@ -61,6 +73,18 @@ export interface Piece {
   centroid: { x: number; y: number };
   /** Fraction of the canvas, 0 to 1. */
   area: number;
+  /** With `prune` or `cut` only: how many elements (shapes and unused definitions) were deleted from this piece. */
+  removed?: number;
+  /** With `prune` or `cut` only: how many shapes were trimmed at a cut in this piece. */
+  trimmed?: number;
+}
+
+/** Whether `prune` or `cut` could be applied to the document. */
+export interface Reduced {
+  /** `false` when the document was left clipped only. */
+  applied: boolean;
+  /** Why it was left alone (for example `"the document contains a script"`), or `null`. */
+  reason: string | null;
 }
 
 export interface SplitResult {
@@ -68,6 +92,8 @@ export interface SplitResult {
   pieces: Piece[];
   canvas: Canvas;
   cuts: NormalizedCut[];
+  /** With `prune` or `cut` only. */
+  reduced?: Reduced;
   /** With a single cut only: the SVG for side a, or `null` if that side is empty. */
   a?: string | null;
   /** With a single cut only: the SVG for side b, or `null` if that side is empty. */
