@@ -24,3 +24,6 @@ jobs:
         npm test
         npm run examples
         npm pack --dry-run
+
+  workflow-lint:
+    uses: johnhenry/workflows/.github/workflows/workflow-lint.yml@v1
