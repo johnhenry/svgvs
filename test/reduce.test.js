@@ -459,3 +459,33 @@ test('cut keeps the precision of coordinates far from the origin', () => {
   assert.equal(dOf(r.a), 'M1000040.5,10.25L1000100,10.25L1000100,90.25L1000040.5,90.25L1000040.5,10.25Z');
   assert.match(r.a, /gradientTransform="matrix\(120 0 0 80 1000040\.5 10\.25\)"/);
 });
+
+test('prune removes the groups it empties', () => {
+  const svg = doc('<defs><clipPath id="c"><rect width="200" height="100"/></clipPath></defs>\n' +
+    '<g transform="translate(150 0)" clip-path="url(#c)">\n  <g id="layer">\n    <rect width="20" height="20"/>\n  </g>\n  <g><rect width="9" height="9"/></g>\n</g>\n');
+  const r = splitSvg(svg, VERTICAL, { prune: true });
+  assert.equal(content(r.a), '');
+  // Two shapes, three groups, and the clip path only the outer group used.
+  assert.equal(r.pieces[0].removed, 6);
+  assert.ok(content(r.b).includes('id="layer"'));
+  assert.equal(r.pieces[1].removed, 0);
+});
+
+test('prune keeps a group that still holds something, or that may matter while empty', () => {
+  const shape = '<rect x="150" width="20" height="20"/>';
+  const left = (inner) => content(splitSvg(doc(inner), VERTICAL, { prune: true }).a);
+  // Something else is still in it: text, a comment, another element, or a shape that stays.
+  assert.equal(left('<g>words' + shape + '</g>'), '<g>words</g>');
+  assert.equal(left('<g><!-- note -->' + shape + '</g>'), '<g><!-- note --></g>');
+  assert.equal(left('<g><title>t</title>' + shape + '</g>'), '<g><title>t</title></g>');
+  assert.equal(left('<g><rect width="9" height="9"/>' + shape + '</g>'), '<g><rect width="9" height="9"/></g>');
+  // These groups are never reduced inside, so they are not emptied.
+  for (const g of ['<g filter="url(#f)">', '<g style="filter: url(#f)">', '<g mask="url(#m)">', '<g id="used">']) {
+    const inner = g + shape + '</g>' + (g.includes('used') ? '<use href="#used" x="-140"/>' : '');
+    assert.equal(left(inner), inner, g);
+  }
+  const animated = '<g><animate attributeName="opacity" to="0" dur="1s"/>' + shape + '</g>';
+  assert.equal(left(animated), animated);
+  // A group that was already empty is not prune's to remove.
+  assert.equal(left('<g></g>' + shape), '<g></g>');
+});

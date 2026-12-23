@@ -29,8 +29,13 @@ export interface SplitOptions {
   crop?: boolean;
   /** Sampling grid size along the longer side, used only when a cut has more than two points. Default `256`. */
   resolution?: number;
-  /** Id prefix for the clip paths (made unique if taken). Default `"split-clip"`. */
+  /**
+   * Id prefix for the clip paths (made unique if taken). Default `"split-clip"`.
+   * White space, control characters and `" ' < > & ( ) \` are rejected.
+   */
   idBase?: string;
+  /** Put the piece key in every added id, so no two pieces of one call share one. Default `false`. */
+  uniqueIds?: boolean;
   /**
    * Delete the elements that lie wholly outside each piece, and the definitions nothing uses any more.
    * Only elements whose position can be worked out from the text are removed. Default `false`.
@@ -73,7 +78,7 @@ export interface Piece {
   centroid: { x: number; y: number };
   /** Fraction of the canvas, 0 to 1. */
   area: number;
-  /** With `prune` or `cut` only: how many elements (shapes and unused definitions) were deleted from this piece. */
+  /** With `prune` or `cut` only: how many elements (shapes, emptied groups and unused definitions) were deleted from this piece. */
   removed?: number;
   /** With `prune` or `cut` only: how many shapes were trimmed at a cut in this piece. */
   trimmed?: number;
