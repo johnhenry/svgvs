@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -180,4 +180,72 @@ test('the CLI writes numbered files', () => {
   for (const n of [1, 2, 3, 4]) assert.ok(fs.readFileSync(path.join(dir, 'in-' + n + '.svg'), 'utf8').includes('clip-path='));
   assert.throws(() => execFileSync(process.execPath, [bin, path.join(dir, 'missing.svg')], { stdio: 'pipe' }));
   fs.rmSync(dir, { recursive: true });
+});
+
+test('a closing tag inside a comment or processing instruction after the root is not the root\'s', () => {
+  for (const after of ['\n<!-- </svg> -->', '<?note </svg> ?>', '<!-- </svg> --><!-- </svg> -->']) {
+    const src = PLAIN + after;
+    const r = splitSvg(src, VERTICAL);
+    for (const piece of r.pieces) assert.ok(piece.svg.endsWith('</g></svg>' + after), piece.svg);
+    assert.equal(toPreview(src).endsWith(after), true);
+  }
+  // Inside the root, too: the root's own closing tag is still the one found.
+  const inside = `<svg ${NS} viewBox="0 0 100 50"><!-- </svg> --><style><![CDATA[/* </svg> */]]></style></svg >`;
+  assert.ok(splitSvg(inside, VERTICAL).a.endsWith('</style></g></svg >'));
+  assert.throws(() => splitSvg(`<svg ${NS}><rect/><!-- </svg> -->`, VERTICAL), /Missing <\/svg> closing tag/);
+});
+
+test('a coordinate that is not a whole number, percentage or px length is rejected', () => {
+  for (const bad of ['abc%', '%', '100junk', '50%%', '', 'Infinity%', '1,5', NaN, Infinity]) {
+    assert.throws(() => splitSvg(PLAIN, { x1: bad, y1: 0, x2: 50, y2: 50 }), /Invalid cut coordinate/, String(bad));
+  }
+  for (const good of ['50', ' 50 ', '50%', '50 %', '50px', '5e1', 50]) {
+    assert.equal(splitSvg(PLAIN, { x1: good, y1: 0, x2: good, y2: 50 }).pieces.length, 2, String(good));
+  }
+});
+
+test('an idBase that cannot be written as an id and a url() reference is rejected', () => {
+  for (const bad of ['a"b', "a'b", 'a b', 'a<b', 'a>b', 'a&b', 'a(b', 'a)b', 'a\\b']) {
+    assert.throws(() => splitSvg(PLAIN, VERTICAL, { idBase: bad }), /Invalid idBase/, bad);
+  }
+  assert.match(splitSvg(PLAIN, VERTICAL, { idBase: 'my.clip_1:é' }).a, /<clipPath id="my\.clip_1:é">/);
+});
+
+test('uniqueIds gives every piece its own ids, so pieces can share one document', () => {
+  const taken = PLAIN.replace('<rect', '<rect id="split-clip-a"');
+  const r = splitSvg(taken, [VERTICAL, HORIZONTAL], { uniqueIds: true });
+  const added = r.pieces.flatMap((p) => [...p.svg.matchAll(/<clipPath id="([^"]*)"/g)].map((m) => m[1]));
+  assert.equal(added.length, 8);
+  assert.equal(new Set([...added, 'split-clip-a']).size, 9);
+  for (const p of r.pieces) {
+    for (const [, id] of p.svg.matchAll(/url\(#([^)]*)\)/g)) assert.ok(p.svg.includes('<clipPath id="' + id + '"'), id);
+  }
+  // Off by default: every piece uses the same ids.
+  for (const p of splitSvg(PLAIN, VERTICAL).pieces) assert.match(p.svg, /<clipPath id="split-clip">/);
+  // The gradients cut adds are per piece too.
+  const grad = `<svg ${NS} viewBox="0 0 100 50"><defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs><rect width="100" height="50" fill="url(#g)"/></svg>`;
+  const fills = splitSvg(grad, VERTICAL, { cut: true, uniqueIds: true }).pieces.map((p) => /<linearGradient id="([^"]*-fill)"/.exec(p.svg)[1]);
+  assert.equal(new Set(fills).size, 2);
+});
+
+test('the CLI rejects values it used to guess at', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'svgvs-'));
+  try {
+    const input = path.join(dir, 'in.svg');
+    fs.writeFileSync(input, PLAIN);
+    const bin = fileURLToPath(new URL('../bin/svgvs.js', import.meta.url));
+    const run = (...args) => spawnSync(process.execPath, [bin, input, ...args], { encoding: 'utf8' });
+    for (const args of [['--line', 'x%,0,50%,100%'], ['--line', '100junk,0,50,50'], ['--overlap', 'abc'], ['--overlap'],
+      ['--cut', '--cut-margin', '2x'], ['--out'], ['--out', '--crop']]) {
+      const r = run(...args);
+      assert.equal(r.status, 1, args.join(' '));
+      assert.match(r.stderr, /Error: /, args.join(' '));
+    }
+    assert.deepEqual(fs.readdirSync(dir), ['in.svg']);
+    const r = run('--cut-margin', '2');
+    assert.equal(r.status, 0);
+    assert.match(r.stderr, /--cut-margin does nothing without --cut/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

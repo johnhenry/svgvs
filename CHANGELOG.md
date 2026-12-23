@@ -2,13 +2,21 @@
 
 ## Unreleased
 
-- **`prune` removes the groups it leaves empty.** A `<g>` whose elements were
-  all removed, with nothing but white space between them, goes too, innermost
-  first, and counts towards `removed`. A group stays when it holds anything
-  else (a comment, a `<title>`, text), was empty to begin with, or has a
-  filter, a mask, an animation or an id that something refers to; `<a>` is
-  never removed. Pieces render the same; `removed` is higher where a group
-  went. Closes [#7](https://github.com/johnhenry/svgvs/issues/7).
+- **`uniqueIds` option.** Puts the piece key in every added id, so that pieces
+  of one call can be inline in one HTML page. Off by default.
+- **`prune` and `cut` remove the groups they empty.** `removed` counts them.
+  A group that still holds anything, a comment or `<title>` included, is kept.
+  Closes [#7](https://github.com/johnhenry/svgvs/issues/7).
+- **Fixed: a comment or processing instruction containing `</svg` after the
+  root** was taken for the root's closing tag, which gave invalid XML.
+- **Fixed: a coordinate such as `'abc%'`** gave `NaN` and no pieces instead of
+  an error. A coordinate string must now be a whole number, optionally followed
+  by `%` or `px`; `'100junk'`, which was read as 100, throws.
+- **Fixed: `idBase` was written unescaped.** White space, control characters
+  and `" ' < > & ( ) \` now throw.
+- **Fixed: the CLI ignored values it could not read.** `--overlap` and
+  `--cut-margin` without a number, `--out` without a prefix and malformed
+  coordinates now exit 1; `--cut-margin` without `--cut` prints a note.
 - **README:** the "Full documentation" line, now that the docs section is
   live. Closes [#2](https://github.com/johnhenry/svgvs/issues/2).
 
