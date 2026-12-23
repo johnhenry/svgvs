@@ -32,7 +32,7 @@ export interface SplitOptions {
   /** Id prefix for the clip paths (made unique if taken). Default `"split-clip"`. */
   idBase?: string;
   /**
-   * Delete the elements that lie wholly outside each piece, and the definitions nothing uses any more.
+   * Delete the elements that lie wholly outside each piece, then the groups left empty and the definitions nothing uses any more.
    * Only elements whose position can be worked out from the text are removed. Default `false`.
    */
   prune?: boolean;
@@ -73,7 +73,7 @@ export interface Piece {
   centroid: { x: number; y: number };
   /** Fraction of the canvas, 0 to 1. */
   area: number;
-  /** With `prune` or `cut` only: how many elements (shapes and unused definitions) were deleted from this piece. */
+  /** With `prune` or `cut` only: how many elements (shapes, groups left empty and unused definitions) were deleted from this piece. */
   removed?: number;
   /** With `prune` or `cut` only: how many shapes were trimmed at a cut in this piece. */
   trimmed?: number;

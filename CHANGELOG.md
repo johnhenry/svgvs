@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`prune` removes the groups it leaves empty.** A `<g>` whose elements were
+  all removed, with nothing but white space between them, goes too, innermost
+  first, and counts towards `removed`. A group stays when it holds anything
+  else (a comment, a `<title>`, text), was empty to begin with, or has a
+  filter, a mask, an animation or an id that something refers to; `<a>` is
+  never removed. Pieces render the same; `removed` is higher where a group
+  went. Closes [#7](https://github.com/johnhenry/svgvs/issues/7).
+- **README:** the "Full documentation" line, now that the docs section is
+  live. Closes [#2](https://github.com/johnhenry/svgvs/issues/2).
+
 ## 0.1.0 (2026-12-22)
 
 Added in [#8](https://github.com/johnhenry/svgvs/pull/8). Nothing changes

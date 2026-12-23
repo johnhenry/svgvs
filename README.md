@@ -4,6 +4,8 @@
 [![CI](https://github.com/johnhenry/svgvs/actions/workflows/ci.yml/badge.svg)](https://github.com/johnhenry/svgvs/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/%40johnhenry%2Fsvgvs.svg)](LICENSE)
 
+Full documentation: [opensource.johnhenry.me/svgvs](https://opensource.johnhenry.me/svgvs/)
+
 Scalable vector graphics visual segmentation: split an SVG into independent
 SVG files along straight or curved cuts.
 
@@ -126,9 +128,10 @@ const { pieces, reduced } = splitSvg(svgText, cut, { prune: true });
 
 **`prune`** deletes shapes that lie wholly outside a piece (`rect`, `circle`,
 `ellipse`, `line`, `polyline`, `polygon`, `path` and `image`), measured with
-their transforms and the reach of their strokes. It then deletes the
-gradients, patterns, clip paths, masks, filters, markers and symbols that
-nothing in the piece refers to any more. Everything kept is the original text,
+their transforms and the reach of their strokes. It then deletes the groups
+that leaves with nothing in them, and the gradients, patterns, clip paths,
+masks, filters, markers and symbols that nothing in the piece refers to any
+more. Everything kept is the original text,
 unchanged. It works against straight and curved cuts.
 
 **`cut`** does that, and also trims filled shapes that cross a **straight**
@@ -295,8 +298,12 @@ cut has more than two points.
   animation, an id that something refers to, a size given in `%` or `em`, or a
   transform, path or list of points that is not written strictly to the
   grammar (a browser ignores or cuts short what it cannot parse, so svgvs does
-  not guess where such a shape is). Groups are kept even when everything in
-  them has gone. A definition is deleted only if its id is plain letters,
+  not guess where such a shape is). A `<g>` is removed only when every element
+  in it was removed and nothing else is written inside it: one that holds a
+  comment, a `<title>` or text stays, as does one that was empty to begin
+  with, one with a filter, a mask, an animation or an id that something
+  refers to (a filter can paint with nothing in the group), and an `<a>`. A
+  definition is deleted only if its id is plain letters,
   digits, `.`, `:`, `-` and `_`. A piece can therefore still contain hidden text and hidden
   shapes: do not rely on these options to keep one part of a drawing secret
   from the reader of another.

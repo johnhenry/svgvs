@@ -1,8 +1,9 @@
 /*
  * Reducing a piece: removing what the clip would only hide.
  *
- *   prune  delete elements that lie wholly outside the piece, then the
- *          definitions (gradients, clip paths, ...) nothing refers to any more.
+ *   prune  delete elements that lie wholly outside the piece, then the groups
+ *          that leaves empty and the definitions (gradients, clip paths, ...)
+ *          nothing refers to any more.
  *   cut    also trim filled, unstroked shapes at the straight cuts, turning
  *          them into paths, and re-anchor their gradients so the colours do
  *          not move.
@@ -792,6 +793,11 @@ export function analyze(inner, rootAttrs, rootPrefix) {
 
   // Walk what is drawn, collecting the shapes that may be touched.
   const shapes = [];
+  // The groups walked into, parents before children. Only these can be left
+  // empty, and each has passed the checks a shape gets: no filter or mask (a
+  // filter in user space can paint with nothing in the group), no animation,
+  // no id that something refers to, and the same for every group around it.
+  const groups = [];
   const hasAnimation = (node) => node.children.some((c) => ANIMATION.has(c.name));
   const blockedHere = (node) => {
     if (node.attrs.some((a) => attr(node, a.name) === null)) return true; // an entity we cannot decode
@@ -826,6 +832,7 @@ export function analyze(inner, rootAttrs, rootPrefix) {
       if (node.name === 'g' || node.name === 'a') {
         // A clip sized by the group's bounding box would move if the group's content changed.
         if (boxUnits(node, 'clipPathUnits')) continue;
+        if (node.name === 'g') groups.push(node);
         visit(node, m2, marked);
       } else if (node.name === 'image') {
         const v = ['x', 'y', 'width', 'height'].map((k) => length(attr(node, k), k === 'x' || k === 'y' ? 0 : NaN));
@@ -855,7 +862,7 @@ export function analyze(inner, rootAttrs, rootPrefix) {
     }
     s.extent = [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
   }
-  return { inner, tree, sheets, shapes, byId, rootPrefix, rootText, animated };
+  return { inner, tree, sheets, shapes, groups, byId, rootPrefix, rootText, animated };
 }
 
 /** Can this shape be trimmed? Returns null, or { gradient } describing a fill to re-anchor. */
@@ -978,6 +985,7 @@ export function reducePiece(doc, region, options) {
   let removed = 0, trimmed = 0;
   const gradients = new Map();
   let defs = '';
+  const gone = new Set(); // the elements removed from this piece
 
   const outside = (e) => {
     const r = [e[0] - keepAway, e[1] - keepAway, e[2] + keepAway, e[3] + keepAway];
@@ -995,7 +1003,7 @@ export function reducePiece(doc, region, options) {
     return false;
   };
 
-  const remove = (node) => {
+  const erase = (node) => {
     const s = node.start;
     const e = node.end;
     // Take the element's own line with it when it has one to itself.
@@ -1004,8 +1012,8 @@ export function reducePiece(doc, region, options) {
     if ((b === 0 || inner[b - 1] === '\n') && (inner[e] === '\n' || inner[e] === '\r')) {
       edits.push({ start: b, end: e + (inner[e] === '\r' && inner[e + 1] === '\n' ? 2 : 1), text: '' });
     } else edits.push({ start: s, end: e, text: '' });
-    removed++;
   };
+  const remove = (node) => { erase(node); gone.add(node); removed++; };
 
   for (const s of doc.shapes) {
     if (outside(s.extent)) { remove(s.node); continue; }
@@ -1077,6 +1085,34 @@ export function reducePiece(doc, region, options) {
       edits.push({ start: node.closeStart, end: node.end, text: '</' + prefix + 'path>' });
     }
     trimmed++;
+  }
+
+  // Groups this left empty, innermost first: every element in it was removed
+  // above and nothing but white space is written between them. A group that
+  // was empty to begin with, or holds a comment or a title, stays as written.
+  if (gone.size) {
+    const emptied = [];
+    for (let k = doc.groups.length - 1; k >= 0; k--) {
+      const g = doc.groups[k];
+      if (g.selfClosing || !g.children.length || !g.children.every((c) => gone.has(c))) continue;
+      let from = g.openEnd, blank = true;
+      for (const c of g.children) {
+        if (inner.slice(from, c.start).trim()) { blank = false; break; }
+        from = c.end;
+      }
+      if (!blank || inner.slice(from, g.closeStart).trim()) continue;
+      gone.add(g);
+      removed++;
+      emptied.push(g);
+    }
+    // One edit for the outermost group of each run, in place of the edits inside it.
+    for (const g of emptied) {
+      if (gone.has(g.parent)) continue;
+      for (let j = edits.length - 1; j >= 0; j--) {
+        if (edits[j].start >= g.start && edits[j].end <= g.end) edits.splice(j, 1);
+      }
+      erase(g);
+    }
   }
 
   let out = inner;
