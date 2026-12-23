@@ -995,7 +995,9 @@ export function reducePiece(doc, region, options) {
     return false;
   };
 
+  const gone = new Set();
   const remove = (node) => {
+    gone.add(node);
     const s = node.start;
     const e = node.end;
     // Take the element's own line with it when it has one to itself.
@@ -1077,6 +1079,26 @@ export function reducePiece(doc, region, options) {
       edits.push({ start: node.closeStart, end: node.end, text: '</' + prefix + 'path>' });
     }
     trimmed++;
+  }
+
+  // Groups with nothing left in them but white space. A group is only reduced
+  // inside if it has no filter, mask, animation or referenced id, so one that
+  // lost something here draws nothing and nothing points at it. The stand-in
+  // clip group has no position in the text, which stops the walk there.
+  const emptied = (g) => {
+    let from = g.openEnd;
+    for (const c of g.children) {
+      if (!gone.has(c) || inner.slice(from, c.start).trim()) return false;
+      from = c.end;
+    }
+    return !inner.slice(from, g.closeStart).trim();
+  };
+  for (const node of Array.from(gone)) {
+    for (let g = node.parent; g.name === 'g' && g.start !== undefined && !gone.has(g) && emptied(g); g = g.parent) {
+      // The group's range covers the edits already made inside it.
+      for (let k = edits.length - 1; k >= 0; k--) if (edits[k].start >= g.start && edits[k].end <= g.end) edits.splice(k, 1);
+      remove(g);
+    }
   }
 
   let out = inner;

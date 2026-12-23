@@ -37,6 +37,27 @@ const WS = /\s/;
 
 // ---- Root tag scanner -------------------------------------------------
 
+/**
+ * Where the root's closing tag starts: the last `</name` after `from` that is
+ * not inside a comment, CDATA section or processing instruction, or -1.
+ */
+function findCloseTag(text, name, from) {
+  const tag = '</' + name;
+  const skips = [['<!--', '-->'], ['<![CDATA[', ']]>'], ['<?', '?>']];
+  let found = -1;
+  for (let i = text.indexOf('<', from); i >= 0; i = text.indexOf('<', i)) {
+    const skip = skips.find((s) => text.startsWith(s[0], i));
+    if (skip) {
+      const e = text.indexOf(skip[1], i + skip[0].length);
+      i = e < 0 ? i + 1 : e + skip[1].length;
+      continue;
+    }
+    if (text.startsWith(tag, i) && /[\s>]/.test(text[i + tag.length] || '')) found = i;
+    i++;
+  }
+  return found;
+}
+
 /** Find and parse the root element's open tag without a DOM. */
 function parseRoot(text) {
   const n = text.length;
@@ -115,8 +136,8 @@ function parseRoot(text) {
   const prefix = name.includes(':') ? name.slice(0, name.indexOf(':') + 1) : '';
   let closeStart = -1;
   if (!selfClosing) {
-    closeStart = text.lastIndexOf('</' + name);
-    if (closeStart < i) throw new Error('Missing </' + name + '> closing tag');
+    closeStart = findCloseTag(text, name, i);
+    if (closeStart < 0) throw new Error('Missing </' + name + '> closing tag');
   }
   return { start, end: i, name, prefix, attrs, selfClosing, attrsEnd, closeStart };
 }
@@ -212,11 +233,14 @@ function num(v) {
 }
 const pt = (p) => num(p[0]) + ',' + num(p[1]);
 
+// A whole number, optionally followed by % (of the canvas) or px (a user unit).
+const COORD_RE = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(%|px)?\s*$/i;
+
 function resolveCoord(v, origin, size) {
   if (typeof v === 'string') {
-    const s = v.trim();
-    if (s.endsWith('%')) return origin + (parseFloat(s) / 100) * size;
-    v = parseFloat(s);
+    const m = COORD_RE.exec(v);
+    v = m ? parseFloat(m[1]) : NaN;
+    if (m && m[2] === '%') v = origin + (v / 100) * size;
   }
   if (typeof v !== 'number' || !isFinite(v)) throw new Error('Invalid cut coordinate');
   return v;
@@ -567,6 +591,10 @@ function asCutList(cuts) {
  *                      when a cut has more than two points (default 256). A
  *                      piece thinner than a cell can be missed.
  *          idBase      id prefix for the clip paths (made unique if taken).
+ *                      Throws if it holds white space, a control character
+ *                      or any of " ' < > & ( ) \
+ *          uniqueIds   put the piece key in every added id, so that no two
+ *                      pieces of one call share one (default false).
  *          prune       delete the elements that lie wholly outside each piece,
  *                      and the definitions nothing uses any more (default
  *                      false). Only elements whose position can be worked out
@@ -603,8 +631,10 @@ export function splitSvg(svgText, cuts, options) {
   found.sort((p, q) => (p.key < q.key ? -1 : 1));
 
   const used = usedIds(svgText);
-  const base = opts.idBase || 'split-clip';
-  const ids = geoms.map(() => freshId(used, base));
+  const base = String(opts.idBase || 'split-clip');
+  // Anything here would break the id attribute or the url(#...) that refers to it.
+  if (/[\s"'<>&()\\\x00-\x1f\x7f]/.test(base)) throw new Error('Invalid idBase: ' + JSON.stringify(base));
+  const shared = opts.uniqueIds ? null : geoms.map(() => freshId(used, base));
   const p = root.prefix;
   const inner = root.selfClosing ? '' : svgText.slice(root.end, root.closeStart);
   const tail = root.selfClosing ? '</' + root.name + '>' : svgText.slice(root.closeStart);
@@ -626,6 +656,8 @@ export function splitSvg(svgText, cuts, options) {
     : Math.hypot(canvas.width, canvas.height) / 200;
 
   const pieces = found.map((piece) => {
+    const pieceBase = shared ? base : base + '-' + piece.key;
+    const ids = shared || geoms.map(() => freshId(used, pieceBase));
     const edits = Object.assign({}, nsEdits, opts.crop ? cropEdits(root, canvas, piece.bounds) : null);
     let content = inner;
     let extra = '';
@@ -645,7 +677,7 @@ export function splitSvg(svgText, cuts, options) {
         region.planes.push({ x: P[0][0], y: P[0][1], nx: (-(P[1][1] - P[0][1]) / len) * s, ny: ((P[1][0] - P[0][0]) / len) * s });
       });
       const taken = new Set(used);
-      const r = reducePiece(doc, region, { cut: !!opts.cut, newId: () => freshId(taken, base + '-fill') });
+      const r = reducePiece(doc, region, { cut: !!opts.cut, newId: () => freshId(taken, pieceBase + '-fill') });
       content = r.inner;
       extra = r.defs;
       counts.removed = r.removed;
