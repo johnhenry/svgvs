@@ -302,9 +302,12 @@ cut has more than two points.
   animation, an id that something refers to, a size given in `%` or `em`, or a
   transform, path or list of points that is not written strictly to the
   grammar (a browser ignores or cuts short what it cannot parse, so svgvs does
-  not guess where such a shape is). A group that was empty to begin with is
-  kept, and so is one that still holds anything, a comment or a `<title>`
-  included. A definition is deleted only if its id is plain letters,
+  not guess where such a shape is). A `<g>` is removed only when every element
+  in it was removed and nothing else is written inside it: one that holds a
+  comment, a `<title>` or text stays, as does one that was empty to begin
+  with, one with a filter, a mask, an animation or an id that something
+  refers to (a filter can paint with nothing in the group), and an `<a>`. A
+  definition is deleted only if its id is plain letters,
   digits, `.`, `:`, `-` and `_`. A piece can therefore still contain hidden text and hidden
   shapes: do not rely on these options to keep one part of a drawing secret
   from the reader of another.

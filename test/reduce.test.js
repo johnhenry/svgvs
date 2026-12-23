@@ -489,3 +489,69 @@ test('prune keeps a group that still holds something, or that may matter while e
   // A group that was already empty is not prune's to remove.
   assert.equal(left('<g></g>' + shape), '<g></g>');
 });
+
+test('prune removes the groups it leaves empty, innermost first', () => {
+  const svg = doc(`
+  <g transform="translate(100 0)">
+    <g fill="red">
+      <rect x="50" width="20" height="20"/>
+      <rect x="60" width="20" height="20"/>
+    </g>
+  </g>
+  <g><rect x="150" width="20" height="20"/><rect width="20" height="20"/></g>
+`);
+  const r = splitSvg(svg, VERTICAL, { prune: true });
+  // Left piece: both nested groups go with their two shapes; the last group still holds a shape.
+  assert.equal(content(r.a), `
+  <g><rect width="20" height="20"/></g>
+`);
+  assert.equal(r.pieces[0].removed, 5);
+  // Right piece: nothing was emptied.
+  assert.equal(r.pieces[1].removed, 1);
+  assert.ok(content(r.b).includes('<g fill="red">'));
+  // The last reference to a definition can be on the group that went.
+  const clipped = doc('<defs><clipPath id="c"><rect width="200" height="100"/></clipPath></defs>' +
+    '<g clip-path="url(#c)"><rect x="150" width="20" height="20"/></g>');
+  const c = splitSvg(clipped, VERTICAL, { prune: true });
+  assert.equal(content(c.a), '');
+  assert.equal(c.pieces[0].removed, 3);
+  // With cut, a shape trimmed away to nothing empties its group the same way: the
+  // curve stays right of x = 110, though a control point puts its box across the cut.
+  const t = splitSvg(doc('<g><path d="M150 0C60 50 150 100 150 100Z"/></g>'), VERTICAL, { cut: true });
+  assert.equal(content(t.a), '');
+  assert.equal(t.pieces[0].removed, 2);
+});
+
+test('prune keeps a group that is not provably empty, or that may still draw or be used', () => {
+  const far = '<rect x="150" width="20" height="20"/>';
+  const kept = [
+    // A filter in user space can paint with nothing inside the group (feFlood).
+    ['<g filter="url(#f)">' + far + '</g>', 0],
+    ['<g style="filter: url(#f)">' + far + '</g>', 0],
+    ['<g mask="url(#m)">' + far + '</g>', 0],
+    // Something refers to the group, or animates it.
+    ['<g id="used">' + far + '</g><use href="#used" x="-140"/>', 0],
+    ['<g><animateTransform attributeName="transform" type="translate" to="-150 0" dur="1s"/>' + far + '</g>', 0],
+    ['<g id="aim">' + far + '</g><animate href="#aim" attributeName="opacity" to="0" dur="1s"/>', 0],
+    // A clip sized by the group's box, and a transform that cannot be read.
+    ['<clipPath id="c" clipPathUnits="objectBoundingBox"><rect width="1" height="1"/></clipPath><g clip-path="url(#c)">' + far + '</g>', 0],
+    ['<g transform="nonsense(3)">' + far + '</g>', 0],
+    // Emptied of shapes, but something else is still inside.
+    ['<g>' + far + '<title>label</title></g>', 1],
+    ['<g>' + far + '<!-- note --></g>', 1],
+    ['<g>' + far + 'words</g>', 1],
+    ['<g>' + far + '<text x="150" y="50">words</text></g>', 1],
+    // Links are not groups.
+    ['<a href="https://example.com/">' + far + '</a>', 1],
+    // A group that was empty to begin with is not prune's to remove.
+    ['<g></g><g/>', 0],
+  ];
+  for (const [el, removed] of kept) {
+    const r = splitSvg(doc(el), VERTICAL, { prune: true });
+    assert.equal(r.pieces[0].removed, removed, el);
+    assert.equal(content(r.a), removed ? el.replace(far, '') : el, el);
+  }
+  // An emptied group is removed even when the group around it has to stay.
+  const nested = splitSvg(doc('<g><title>t</title><g>' + far + '</g></g>'), VERTICAL, { prune: true });
+  assert.equal(content(nested.a), '<g><title>t</title></g>');
+});

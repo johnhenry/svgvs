@@ -17,6 +17,8 @@
 - **Fixed: the CLI ignored values it could not read.** `--overlap` and
   `--cut-margin` without a number, `--out` without a prefix and malformed
   coordinates now exit 1; `--cut-margin` without `--cut` prints a note.
+- **README:** the "Full documentation" line, now that the docs section is
+  live. Closes [#2](https://github.com/johnhenry/svgvs/issues/2).
 
 ## 0.1.0 (2026-12-22)
 

@@ -1,8 +1,9 @@
 /*
  * Reducing a piece: removing what the clip would only hide.
  *
- *   prune  delete elements that lie wholly outside the piece, then the
- *          definitions (gradients, clip paths, ...) nothing refers to any more.
+ *   prune  delete elements that lie wholly outside the piece, then the groups
+ *          that leaves empty and the definitions (gradients, clip paths, ...)
+ *          nothing refers to any more.
  *   cut    also trim filled, unstroked shapes at the straight cuts, turning
  *          them into paths, and re-anchor their gradients so the colours do
  *          not move.

@@ -37,7 +37,7 @@ export interface SplitOptions {
   /** Put the piece key in every added id, so no two pieces of one call share one. Default `false`. */
   uniqueIds?: boolean;
   /**
-   * Delete the elements that lie wholly outside each piece, and the definitions nothing uses any more.
+   * Delete the elements that lie wholly outside each piece, then the groups left empty and the definitions nothing uses any more.
    * Only elements whose position can be worked out from the text are removed. Default `false`.
    */
   prune?: boolean;

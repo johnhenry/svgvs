@@ -11,7 +11,7 @@ what lets the same file run in Node and in the browser app.
 
 ## The verification loop (before every push)
 
-1. `npm test` — 52 tests in two files, none of which can skip. Three of them run
+1. `npm test` — 54 tests in two files, none of which can skip. Three of them run
    the CLI in a temporary directory.
 2. `npm run examples` — each example asserts what it demonstrates.
 3. `npm pack --dry-run` — read the file list: only `src/`, `bin/`, `README.md`,
