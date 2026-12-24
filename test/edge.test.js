@@ -205,3 +205,22 @@ test('random shapes and random curved cuts: what is shown never changes', () => 
   }
   assert.ok(trimmed > count * 1.5, `most of them were trimmed: ${trimmed} of ${2 * count}`);
 });
+
+test('a shape far larger than the canvas is left whole, not removed', () => {
+  // The extended cut ends about a hundred diagonals out; an outline beyond that used to count as outside on both sides.
+  const cut = { points: [[12, 0], [9, 8], [15, 16], [12, 24]] };
+  for (const n of [4000, 12000, 15000, 1e5, 1e7]) {
+    // One around everything; one that covers only the left piece, so no segment of the cut is near its box; and a turned one.
+    const shapes = {
+      all: `<rect x="${-n}" y="${-n}" width="${2 * n}" height="${2 * n}" fill="red"/>`,
+      left: `<rect x="${-n}" y="2" width="${n + 5}" height="4" fill="red"/>`,
+      turned: `<rect x="${-n}" y="${-n}" width="${2 * n}" height="${2 * n}" transform="rotate(45)" fill="red"/>`,
+    };
+    for (const [name, shape] of Object.entries(shapes)) for (const mode of MODES) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`;
+      const { pieces } = splitSvg(svg, cut, { ...mode, prune: true, cut: true });
+      const kept = pieces.filter((p) => p.svg.includes('fill="red"')).length;
+      assert.ok(name === 'left' ? kept >= 1 : kept === 2, `${name} ${n} ${JSON.stringify(mode)}: ${kept} of ${pieces.length}`);
+    }
+  }
+});

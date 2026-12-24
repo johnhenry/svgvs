@@ -392,7 +392,7 @@ function cutGeometry(cut, canvas) {
   const plusIsA = pointInPolygon(polyPlus, tx, ty);
   const close = (ring) => open + ring.map((p) => 'L' + pt(p)).join('') + 'Z';
   return {
-    open, flat, mids,
+    open, flat, mids, centre: [cx, cy],
     straight: n === 2,
     d: { a: close(plusIsA ? plus : minus), b: close(plusIsA ? minus : plus) },
     poly: { a: plusIsA ? polyPlus : polyMinus, b: plusIsA ? polyMinus : polyPlus },

@@ -159,15 +159,17 @@ function outerLine(segs, band, sign, overlap, margin) {
  *
  * segments: the cut's own. geometry: what cutGeometry() made of it.
  *
- * An edge is { segs, poly, near }: its segments, the polygon that holds
- * everything to be kept, and how close to that polygon's outline a point has
- * to be for the polygon not to tell which side it is on.
+ * An edge is { segs, poly, near, centre, within }: its segments, the polygon
+ * that holds everything to be kept, how close to that polygon's outline a point
+ * has to be for the polygon not to tell which side it is on, and the circle
+ * inside which the segments are all there is to the outline. Further out they
+ * stop and the ring closes the polygon, so nothing can be said there.
  */
 export function makeEdge(segments, geometry, overlap, margin) {
   // A cubic cannot be moved sideways exactly, and without a margin there is no
   // room for an approximation.
   if (!margin && overlap) return null;
-  const { flat, ring } = geometry;
+  const { flat, ring, centre } = geometry;
   const segs = [[flat[0], flat[1]], ...segments, [flat[flat.length - 2], last(flat)]];
   segs[segs.length - 1][0] = last(segments[segments.length - 1]);
 
@@ -177,13 +179,17 @@ export function makeEdge(segments, geometry, overlap, margin) {
 
   let size = 0;
   for (const s of segments) for (const p of s) size = Math.max(size, Math.abs(p[0]), Math.abs(p[1]));
+  const bounded = (e) => {
+    const ends = [e.segs[0][0], last(last(e.segs))];
+    return { ...e, centre, within: Math.min(...ends.map((p) => Math.hypot(p[0] - centre[0], p[1] - centre[1]))) };
+  };
   const edge = (side, sign) => {
     if (!margin) {
       const near = bend(segs) / (MAX_STEPS * MAX_STEPS) + EPS * size;
-      return { segs, poly: flatten(segs, MAX_STEPS).concat(ring[side]), near };
+      return bounded({ segs, poly: flatten(segs, MAX_STEPS).concat(ring[side]), near });
     }
     const line = outerLine(segs, flat, sign, overlap, margin);
-    return line && { segs: line.slice(1).map((p, i) => [line[i], p]), poly: line.concat(ring[side]), near: EPS * size };
+    return line && bounded({ segs: line.slice(1).map((p, i) => [line[i], p]), poly: line.concat(ring[side]), near: EPS * size });
   };
   return { a: edge('a', 1), b: edge('b', -1) };
 }
@@ -358,10 +364,15 @@ export function trimAtEdge(subs, edge, ctm) {
   const [a, b, c, d, e, f] = ctm;
   const det = a * d - b * c;
   const toShape = (p) => [(d * (p[0] - e) - c * (p[1] - f)) / det, (a * (p[1] - f) - b * (p[0] - e)) / det];
-  const side = (p) => sideOf(edge.poly, edge.near, [a * p[0] + c * p[1] + e, b * p[0] + d * p[1] + f]);
+  const toEdge = (p) => [a * p[0] + c * p[1] + e, b * p[0] + d * p[1] + f];
+  const side = (p) => sideOf(edge.poly, edge.near, toEdge(p));
 
   const points = subs.flatMap((s) => [s.start, ...s.segs.flatMap((g) => (g.c1 ? [g.c1, g.c2, g.p] : [g.p]))]);
   const box = boxOf(points);
+  // Not `>=`: a box that is not a number has to be left alone too.
+  const covered = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]].map(toEdge)
+    .every((p) => Math.hypot(p[0] - edge.centre[0], p[1] - edge.centre[1]) < edge.within);
+  if (!covered) return null;
   const reach = 1e-6 * Math.hypot(box[2] - box[0], box[3] - box[1]);
   const all = edge.segs.map((s) => { const seg = s.map(toShape); return { seg, box: boxOf(seg) }; });
   if (all.every((s) => apart(box, s.box, reach))) return side(subs[0].start) < 0 ? [] : subs;

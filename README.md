@@ -330,7 +330,9 @@ cut has more than two points.
   is also so for a cut that crosses or touches itself, a `cutMargin` too small
   to follow the cut with 256 segments to each of its curves, a cut so tightly
   bent for its `overlap` that no edge beyond it can be found, and a curved
-  outline that runs along the cut when `cutMargin` is 0. They are still pruned.
+  outline that runs along the cut when `cutMargin` is 0. A shape that reaches
+  about a hundred canvas diagonals away is left whole as well. They are still
+  pruned.
 - **A trimmed shape is no longer the element it was.** A `<circle>` becomes a
   `<path>`, with arcs written as Bézier curves (accurate to a few millionths
   of the radius) and numbers to twelve significant digits. A style rule that
