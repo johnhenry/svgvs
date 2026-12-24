@@ -17,13 +17,26 @@ jobs:
       # engines.node >=26.0.0 -- test the floor version directly.
       node-versions: '["26"]'
       os: '["ubuntu-latest"]'
-      # No dependencies, so no lockfile is committed.
-      install-command: npm install
-      node-cache: ""
       gate-commands: |
         npm test
         npm run examples
         npm pack --dry-run
+
+  # Not a second call to ci.yml@v1: both calls would be in its one concurrency
+  # group, and one would cancel the other.
+  browser:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
 
   workflow-lint:
     uses: johnhenry/workflows/.github/workflows/workflow-lint.yml@v1

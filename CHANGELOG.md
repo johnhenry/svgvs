@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Browser tests** (`npm run test:browser`, a CI job of its own). They draw
+  the pieces in Chromium to check that no pixel is in two pieces without
+  overlap and that both pieces cover the whole band with it, and they drag
+  handles in the app. Playwright is the first devDependency, and
+  `package-lock.json` is now committed; the published package still has no
+  dependencies. Closes [#3](https://github.com/johnhenry/svgvs/issues/3).
 - **`uniqueIds` option.** Puts the piece key in every added id, so that pieces
   of one call can be inline in one HTML page. Off by default.
 - **`prune` and `cut` remove the groups they empty.** `removed` counts them.

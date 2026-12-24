@@ -3,7 +3,8 @@
 `@johnhenry/svgvs` — split an SVG into independent SVG files along straight
 or curved cuts, by clipping instead of converting (and, when asked, removing
 what a piece does not show). Single package, Node >= 26,
-`node:test` (`npm test`), ships source; no build step and no dependencies.
+`node:test` (`npm test`), ships source; no build step and no runtime
+dependencies (Playwright is the only devDependency, for `npm run test:browser`).
 The library is string-in, string-out and must stay free of any DOM: that is
 what lets the same file run in Node and in the browser app.
 
@@ -11,21 +12,31 @@ what lets the same file run in Node and in the browser app.
 
 ## The verification loop (before every push)
 
-1. `npm test` — 54 tests in two files, none of which can skip. Three of them run
+1. `npm test` — 62 tests in three files, none of which can skip. Three of them run
    the CLI in a temporary directory.
 2. `npm run examples` — each example asserts what it demonstrates.
 3. `npm pack --dry-run` — read the file list: only `src/`, `bin/`, `README.md`,
    `LICENSE` and `package.json` ship. `app/`, `test/` and `examples/` do not.
 4. A genuinely fresh clone:
    `git clone . /tmp/svgvs-verifyN && cd $_ && npm install && npm test && npm run examples`.
-5. If `app/index.html` changed: `npm start`, open the page, and check the
-   browser console. Nothing automated covers the app.
+5. `npm run test:browser` — draws the pieces in Chromium and counts pixels
+   (`browser-tests/pixels.spec.mjs`), and drags handles in the app
+   (`browser-tests/app.spec.mjs`). Once per machine:
+   `npx playwright install chromium`.
+6. If `app/index.html` changed: `npm start`, open the page, and check the
+   browser console. The automated test covers dragging a handle and nothing
+   else.
    If `src/reduce.js` changed: also compare pixels in a browser (see the
-   gotcha on `prune` and `cut` below). No Node test renders anything.
-6. Commit, push, close the issue with a comment naming the commit SHA.
+   gotcha on `prune` and `cut` below). The browser tests do not use either
+   option; `drawSvg()` in `browser-tests/helpers.mjs` does the drawing.
+7. Commit, push, close the issue with a comment naming the commit SHA.
 
-CI (`.github/workflows/ci.yml`) runs steps 1 to 3 in that order; match it
-locally.
+CI (`.github/workflows/ci.yml`) runs steps 1 to 3 in that order, and step 5 in
+a job of its own; match it locally.
+
+`npm test` needs no install and no browser. Keep it so: `node --test` picks up
+every `*.test.*` file and everything under `test/`, so browser tests live in
+`browser-tests/` and are named `*.spec.mjs`.
 
 ## Repo-specific gotchas
 
@@ -64,7 +75,7 @@ locally.
   overlap band is quads plus circles in a single nonzero-filled path. The
   quads come out counter-clockwise on screen, so the circle arcs use sweep
   flag `0`. Flip one and the joins become holes, which no Node test would
-  notice: check overlap in a browser after touching `bandPath()`.
+  notice: run `npm run test:browser` after touching `bandPath()`.
 - **There are two ways pieces are computed, and they answer differently.**
   All-straight cuts go through `exactPieces()` (exact bounds); any cut with
   more than two points goes through `sampledPieces()` (bounds padded by one

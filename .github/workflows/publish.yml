@@ -27,6 +27,4 @@ jobs:
       gate-commands: |
         npm test
         npm run examples
-      install-command: npm install # no committed lockfile
-      node-cache: "" # no committed lockfile
     secrets: inherit

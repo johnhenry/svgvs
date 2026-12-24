@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "test": "node --test",
+    "test:browser": "node --test browser-tests/*.spec.mjs",
     "start": "node scripts/serve.mjs",
     "examples": "for f in examples/[0-9]*.mjs; do node \"$f\" || exit 1; done",
     "example:01": "node examples/01-each-half-is-the-original-document-plus-one-clip.mjs",
@@ -47,5 +48,8 @@
   "bugs": "https://github.com/johnhenry/svgvs/issues",
   "engines": {
     "node": ">=26.0.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }
