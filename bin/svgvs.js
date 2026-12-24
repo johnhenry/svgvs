@@ -14,7 +14,7 @@
  *   --overlap   extend every piece past each cut by n user units
  *   --crop      crop each file's viewBox to its own piece
  *   --prune     delete elements wholly outside each piece, and unused definitions
- *   --cut       prune, and trim filled shapes without a stroke at the straight cuts
+ *   --cut       prune, and trim filled shapes without a stroke at the cuts
  *   --cut-margin  how far past a cut a trimmed shape still reaches (user units)
  *   --out       output prefix (default: the input path without .svg);
  *               writes <prefix>-1.svg, <prefix>-2.svg, ...

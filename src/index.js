@@ -30,6 +30,7 @@
  */
 
 import { analyze, reducePiece } from './reduce.js';
+import { makeEdge } from './edge.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
@@ -395,6 +396,7 @@ function cutGeometry(cut, canvas) {
     straight: n === 2,
     d: { a: close(plusIsA ? plus : minus), b: close(plusIsA ? minus : plus) },
     poly: { a: plusIsA ? polyPlus : polyMinus, b: plusIsA ? polyMinus : polyPlus },
+    ring: { a: plusIsA ? plus : minus, b: plusIsA ? minus : plus },
   };
 }
 
@@ -600,14 +602,16 @@ function asCutList(cuts) {
  *                      false). Only elements whose position can be worked out
  *                      from the text are removed; the rest stay, clipped.
  *          cut         prune, and also trim filled shapes without a stroke at
- *                      the straight cuts, so that what is left of them is a
- *                      path that stops near the cut (default false). Shapes
- *                      crossing a curved cut are left whole, and so are
- *                      stroked shapes, text and images: the clip hides them.
+ *                      the cuts, so that what is left of them is a path that
+ *                      stops near the cut (default false). Stroked shapes,
+ *                      text and images are left whole: the clip hides them.
  *          cutMargin   how far past a cut a trimmed shape still reaches, in
  *                      user units (default 0.5% of the canvas diagonal). The
  *                      clip hides this margin; it keeps the edge of the piece
  *                      drawn by the clip alone, exactly as without `cut`.
+ *                      With 0 a shape stops exactly on the cut, but shapes
+ *                      crossing a curved cut are left whole if there is also
+ *                      an overlap.
  *
  * Returns { pieces, canvas, cuts }. Each piece is { key, svg, bounds,
  * centroid, area } where area is the fraction of the canvas. Empty pieces
@@ -654,6 +658,10 @@ export function splitSvg(svgText, cuts, options) {
   const margin = opts.cutMargin != null && isFinite(+opts.cutMargin)
     ? Math.max(0, +opts.cutMargin)
     : Math.hypot(canvas.width, canvas.height) / 200;
+  // Where `cut` trims at each curved cut, for either side; null where it cannot.
+  const edges = doc && opts.cut
+    ? geoms.map((g, i) => (g.straight ? null : makeEdge(segmentsOf(list[i]), g, overlap, margin)))
+    : null;
 
   const pieces = found.map((piece) => {
     const pieceBase = shared ? base : base + '-' + piece.key;
@@ -663,12 +671,13 @@ export function splitSvg(svgText, cuts, options) {
     let extra = '';
     const counts = wantReduce ? { removed: 0, trimmed: 0 } : null;
     if (doc) {
-      const region = { planes: [], polys: [], slack: 0, overlap, margin };
+      const region = { planes: [], polys: [], edges: [], slack: 0, overlap, margin };
       geoms.forEach((g, i) => {
         const side = piece.key[i];
         if (!g.straight) {
           region.polys.push(g.poly[side]);
           region.slack = Math.max(region.slack, flatteningError(list[i]));
+          if (edges && edges[i] && edges[i][side]) region.edges.push(edges[i][side]);
           return;
         }
         const P = list[i].points;

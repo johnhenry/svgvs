@@ -1,6 +1,6 @@
 // By default every piece carries the whole drawing and a clip hides the rest.
 // `prune` deletes the elements a piece does not show; `cut` also trims filled
-// shapes at straight cuts. Both leave alone whatever they cannot be sure of,
+// shapes at the cuts. Both leave alone whatever they cannot be sure of,
 // and the clip stays, so a reduced piece looks the same as a clipped one.
 import assert from 'node:assert/strict';
 import { splitSvg } from '../src/index.js';
@@ -47,9 +47,9 @@ assert.ok(cut.a.includes('>across the cut</text>') && cut.b.includes('>across th
 const through = splitSvg(svg, { x1: 160, y1: 0, x2: 160, y2: 100 }, { cut: true });
 assert.ok(through.a.includes('<circle cx="160" cy="50" r="20" fill="tomato" stroke="black"/>'));
 
-// Shapes are trimmed at straight cuts only. Against a curve they are pruned or kept whole.
+// A curved cut trims too: the background's edge follows the wave, just past it.
 const wave = splitSvg(svg, { points: [[100, 0], [70, 35], [130, 65], [100, 100]] }, { cut: true });
-assert.deepEqual(wave.pieces.map((p) => [p.removed, p.trimmed]), [[1, 0], [2, 0]]);
+assert.deepEqual(wave.pieces.map((p) => [p.removed, p.trimmed]), [[1, 1], [2, 1]]);
 
 // A document that cannot be reduced safely is left clipped, and says why.
 const scripted = splitSvg(svg.replace('</svg>', '<script>tick()</script></svg>'), middle, { cut: true });

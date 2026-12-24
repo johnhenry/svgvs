@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Changed output: `cut` also trims at curved cuts.** A filled shape without
+  a stroke that crosses a cut with more than two points was kept whole; it is
+  now rewritten as a `<path>` that stops just past the cut, as at a straight
+  cut, and counts in `trimmed`. Both fill rules and holes are kept, and the
+  piece looks the same. Past the cut the hidden edge approximates the cut
+  moved out by `overlap + cutMargin`, never closer than `overlap`; with
+  `cutMargin: 0` and no `overlap` it is the cut's own Bézier curves; with
+  `cutMargin: 0` and an `overlap` the shape stays whole. Nothing changes
+  without `cut`. To get the old result for a document with only curved cuts,
+  use `prune` instead of `cut`. Closes
+  [#6](https://github.com/johnhenry/svgvs/issues/6).
 - **Browser tests** (`npm run test:browser`, a CI job of its own). They draw
   the pieces in Chromium to check that no pixel is in two pieces without
   overlap and that both pieces cover the whole band with it, and they drag

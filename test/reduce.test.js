@@ -260,17 +260,17 @@ test('cut leaves a shape whole when trimming it could change how it looks', () =
   assert.equal(icon.pieces[0].trimmed, 0);
 });
 
-test('cut trims at straight cuts only: a shape across a curved cut stays whole', () => {
+test('cut trims at curved cuts too, alone or together with straight ones', () => {
   const svg = doc('<rect x="40" y="10" width="120" height="80"/><rect x="170" y="10" width="20" height="20"/>');
   const curved = splitSvg(svg, WAVE, { cut: true });
-  assert.equal(curved.pieces[0].trimmed, 0);
-  assert.equal(curved.pieces[0].removed, 1); // pruning still works against a curve
-  assert.match(content(curved.a), /^<rect x="40" y="10" width="120" height="80"\/>$/);
-  // With a curved and a straight cut, the straight one still trims.
+  assert.deepEqual(curved.pieces.map((p) => [p.trimmed, p.removed]), [[1, 1], [1, 0]]);
+  assert.match(content(curved.a), /^<path d="M40,10L[^"]*Z"\/>$/);
+  // The straight cut halves the rect, and the wave shares out each half.
   const both = splitSvg(svg, [WAVE, { x1: 0, y1: 50, x2: 200, y2: 50 }], { cut: true, cutMargin: 0 });
-  const piece = both.pieces.find((p) => p.key === 'ab');
-  assert.equal(piece.trimmed, 1);
-  assert.equal(areaOf(dOf(piece.svg)), 120 * 40);
+  assert.deepEqual(both.pieces.map((p) => p.trimmed), [1, 1, 1, 1]);
+  const parts = ['aa', 'ab', 'ba', 'bb'].map((key) => areaOf(dOf(both.pieces.find((p) => p.key === key).svg)));
+  assert.ok(Math.abs(parts[0] + parts[2] - 120 * 40) < 1e-2 && Math.abs(parts[1] + parts[3] - 120 * 40) < 1e-2, String(parts));
+  assert.ok(Math.abs(parts[0] - parts[3]) < 1e-2 && parts[1] < parts[0], String(parts)); // the wave is the same upside down
 });
 
 test('a prefixed document is reduced with its prefix', () => {

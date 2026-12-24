@@ -42,11 +42,13 @@ export interface SplitOptions {
    */
   prune?: boolean;
   /**
-   * `prune`, and also trim filled shapes without a stroke at the straight cuts, rewriting them as paths.
-   * Shapes that cross a curved cut are kept whole. Default `false`.
+   * `prune`, and also trim filled shapes without a stroke at the cuts, straight or curved, rewriting them as paths. Default `false`.
    */
   cut?: boolean;
-  /** How far past a cut a trimmed shape still reaches, in user units. Default: 0.5% of the canvas diagonal. */
+  /**
+   * How far past a cut a trimmed shape still reaches, in user units. Default: 0.5% of the canvas diagonal.
+   * With `0` shapes stop exactly on the cut, but one that crosses a curved cut is kept whole if there is an `overlap` too.
+   */
   cutMargin?: number;
 }
 
