@@ -1,6 +1,6 @@
 /*
- * Where two cubic Béziers meet. Internal: the first step towards trimming
- * shapes that cross a curved cut (issue #6). Nothing calls it yet.
+ * Where two cubic Béziers meet. Internal: used to trim curved shapes exactly
+ * on a curved cut (see edge.js).
  *
  * A curve is [p0, c1, c2, p1], each point [x, y], like a smooth cut's
  * segments. A straight line is the cubic with its control points at one and

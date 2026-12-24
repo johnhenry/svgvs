@@ -12,7 +12,7 @@ what lets the same file run in Node and in the browser app.
 
 ## The verification loop (before every push)
 
-1. `npm test` — 62 tests in three files, none of which can skip. Three of them run
+1. `npm test` — 71 tests in four files, none of which can skip. Three of them run
    the CLI in a temporary directory.
 2. `npm run examples` — each example asserts what it demonstrates.
 3. `npm pack --dry-run` — read the file list: only `src/`, `bin/`, `README.md`,
@@ -27,8 +27,8 @@ what lets the same file run in Node and in the browser app.
    browser console. The automated test covers dragging a handle and nothing
    else.
    If `src/reduce.js` changed: also compare pixels in a browser (see the
-   gotcha on `prune` and `cut` below). The browser tests do not use either
-   option; `drawSvg()` in `browser-tests/helpers.mjs` does the drawing.
+   gotcha on `prune` and `cut` below). The browser tests do that for `cut` only,
+   at three cuts; `drawSvg()` in `browser-tests/helpers.mjs` does the drawing.
 7. Commit, push, close the issue with a comment naming the commit SHA.
 
 CI (`.github/workflows/ci.yml`) runs steps 1 to 3 in that order, and step 5 in
@@ -68,6 +68,13 @@ every `*.test.*` file and everything under `test/`, so browser tests live in
   number at every point inside the half-plane, which is what keeps both
   `nonzero` and `evenodd` fills right. Merging or reordering subpaths breaks
   it.
+- **At a curved cut, `src/edge.js` relies on the edge staying out of what the
+  piece shows.** That is the whole proof that no winding number changes (see
+  the top of the file), so `outerLine()` checks its result against the cut and
+  against the flattened cut the overlap band is drawn around, instead of
+  trusting how it was made. Anything doubtful returns null, which leaves
+  shapes whole. `test/edge.test.js` compares winding numbers at random points;
+  after a change run it with `SVGVS_RANDOM=1,250` and a few other seeds.
 - **`cut` deliberately overshoots the cut** by `overlap + cutMargin`, so the
   edge of a piece is still drawn by the clip alone. Trimming exactly on the
   line antialiases the edge twice. Don't "tidy" the margin away.

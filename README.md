@@ -16,7 +16,7 @@ exactly as they did. The library works on strings, has no dependencies, and
 runs the same in Node and in a browser.
 
 Two options go further when asked: `prune` deletes the elements a piece does
-not show, and `cut` also trims filled shapes at straight cuts. See
+not show, and `cut` also trims filled shapes at the cuts. See
 [Removing what a piece does not show](#removing-what-a-piece-does-not-show).
 
 ```js
@@ -135,8 +135,8 @@ gradients, patterns, clip paths, masks, filters, markers and symbols that
 nothing in the piece refers to any more. Everything kept is the original text,
 unchanged. It works against straight and curved cuts.
 
-**`cut`** does that, and also trims filled shapes that cross a **straight**
-cut. The shape is rewritten as a `<path>` that stops just past the cut, with
+**`cut`** does that, and also trims filled shapes that cross a cut, straight or
+curved. The shape is rewritten as a `<path>` that stops just past the cut, with
 its curves kept as curves and its other attributes as written:
 
 ```js
@@ -155,6 +155,10 @@ the piece drawn by the clip alone, the same as without `cut`. With
 `cutMargin: 0` shapes stop exactly on the cut; software that ignores
 `clip-path` then shows a clean edge, but in a browser the edge is antialiased
 twice and can look slightly lighter.
+
+Past a curved cut the hidden edge of a trimmed shape is a line of short
+straight segments, never closer to the cut than `overlap`. With `cutMargin: 0`
+and no `overlap` it is the cut itself, as the same Bézier curves.
 
 Both options are careful rather than thorough. An element is removed or
 trimmed only when its position and paint can be worked out from the text;
@@ -196,8 +200,8 @@ npx @johnhenry/svgvs poster.svg --curve "0,50% 50%,30% 100%,50%" --line 50%,0,50
 | `--overlap n` | Extend every piece past each cut by `n` user units. |
 | `--crop` | Crop each file's `viewBox` to its own piece. |
 | `--prune` | Delete the elements wholly outside each piece, and the definitions nothing uses any more. |
-| `--cut` | `--prune`, and trim filled shapes without a stroke at the straight cuts. |
-| `--cut-margin n` | How far past a cut a trimmed shape still reaches, in user units. |
+| `--cut` | `--prune`, and trim filled shapes without a stroke at the cuts. |
+| `--cut-margin n` | How far past a cut a trimmed shape still reaches, in user units. With `0`, shapes that cross a curved cut are kept whole if there is an `overlap` too. |
 | `--out prefix`, `-o prefix` | Output prefix. Default: the input path without `.svg`. |
 
 `--line`, `--curve` and `--polyline` can each be repeated. With no cut given,
@@ -222,8 +226,8 @@ elements), and the result has `reduced`: `{ applied, reason }`.
 | `idBase` | `"split-clip"` | Id for the clip paths. A number is appended if the id is already used in the document. White space, control characters and `" ' < > & ( ) \` throw. |
 | `uniqueIds` | `false` | Put the piece key in every added id (`split-clip-a`, `split-clip-b`), so no two pieces of one call share an added id. Use it to put several pieces inline in one HTML page. Ids already in your document are still repeated in each piece. |
 | `prune` | `false` | Delete the elements wholly outside each piece, and the definitions nothing uses any more. See [Removing what a piece does not show](#removing-what-a-piece-does-not-show). |
-| `cut` | `false` | `prune`, and trim filled shapes without a stroke at the straight cuts. |
-| `cutMargin` | 0.5% of the canvas diagonal | How far past a cut a trimmed shape still reaches, in user units. |
+| `cut` | `false` | `prune`, and trim filled shapes without a stroke at the cuts. |
+| `cutMargin` | 0.5% of the canvas diagonal | How far past a cut a trimmed shape still reaches, in user units. With `0`, shapes that cross a curved cut are kept whole if there is an `overlap` too. |
 
 Throws an `Error` when the input is not an SVG document (`Root element is
 <html>, expected <svg>`), or a cut is malformed (`A cut needs at least two
@@ -311,17 +315,24 @@ cut has more than two points.
   digits, `.`, `:`, `-` and `_`. A piece can therefore still contain hidden text and hidden
   shapes: do not rely on these options to keep one part of a drawing secret
   from the reader of another.
-- **`cut` trims only filled shapes without a stroke, and only at straight
-  cuts.** A stroked shape is never trimmed, because the trimmed outline would
-  draw a stroke along the cut; outlining strokes and text is what svgvs exists
-  to avoid. A shape that crosses a curved cut is kept whole
-  ([#6](https://github.com/johnhenry/svgvs/issues/6)). Shapes filled with a
-  pattern sized by their box, clipped by a clip path sized by their box, or
+- **`cut` trims only filled shapes without a stroke.** A stroked shape is never
+  trimmed, because the trimmed outline would draw a stroke along the cut;
+  outlining strokes and text is what svgvs exists to avoid. Shapes filled with
+  a pattern sized by their box, clipped by a clip path sized by their box, or
   carrying markers are kept whole too, and so are images. So is a shape whose
-  fill cannot be read for certain (`var(...)`, or a value that is not plainly
-  a colour inside a group filled with a gradient), one whose gradient is
-  animated or styled with a transform, and a path that starts with a move
-  that draws nothing when its gradient is sized by its box.
+  fill cannot be read for certain (`var(...)`, or a value that is not plainly a
+  colour inside a group filled with a gradient), one whose gradient is animated
+  or styled with a transform, and a path that starts with a move that draws
+  nothing when its gradient is sized by its box.
+- **At some curved cuts `cut` leaves shapes whole.** That is so for `cutMargin: 0`
+  with an `overlap`: past the overlap there is then no room for an
+  approximation, and a Bézier curve moved sideways is not a Bézier curve. It
+  is also so for a cut that crosses or touches itself, a `cutMargin` too small
+  to follow the cut with 256 segments to each of its curves, a cut so tightly
+  bent for its `overlap` that no edge beyond it can be found, and a curved
+  outline that runs along the cut when `cutMargin` is 0. A shape that reaches
+  about a hundred canvas diagonals away is left whole as well. They are still
+  pruned.
 - **A trimmed shape is no longer the element it was.** A `<circle>` becomes a
   `<path>`, with arcs written as Bézier curves (accurate to a few millionths
   of the radius) and numbers to twelve significant digits. A style rule that
