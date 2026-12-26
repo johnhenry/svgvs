@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-26)
 
 - **Changed output: `cut` also trims at curved cuts.** A filled shape without
   a stroke that crosses a cut with more than two points was kept whole; it is
@@ -36,6 +36,12 @@
   coordinates now exit 1; `--cut-margin` without `--cut` prints a note.
 - **README:** the "Full documentation" line, now that the docs section is
   live. Closes [#2](https://github.com/johnhenry/svgvs/issues/2).
+- **Upgrading:** `^0.1.0` doesn't reach `0.2.0`; change the range. Without
+  options the output is the same text as before. With `cut` and a curved cut,
+  shapes come out trimmed; with `prune` or `cut`, `removed` is higher when
+  groups were emptied, and an emptied `<g id="...">` is gone. Fix coordinate
+  strings with anything after the number other than `%` or `px`, and an
+  `idBase` with quotes, spaces or brackets: they throw now.
 
 ## 0.1.0 (2026-12-22)
 
