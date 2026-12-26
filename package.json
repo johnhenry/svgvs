@@ -1,6 +1,6 @@
 {
   "name": "@johnhenry/svgvs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Scalable vector graphics visual segmentation: split an SVG into independent SVG files along straight or curved cuts, without converting text, strokes, gradients or filters.",
   "type": "module",
   "exports": {
